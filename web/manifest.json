@@ -1,0 +1,10 @@
+{
+  "name": "maskbox — Personal Alias Vault",
+  "short_name": "maskbox",
+  "description": "Local-first, zero-knowledge Personal Alias Vault & MCP Server.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#10b981",
+  "icons": []
+}

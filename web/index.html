@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>maskbox — Personal Alias Vault</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <meta name="theme-color" content="#10b981" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- ======================== LOCK / SETUP GATE ======================== -->
+  <div id="gate-view" class="gate-shell">
+    <div class="gate-card">
+      <div class="brand-mark">
+        <span class="brand-icon">[[]]</span>
+        <span>maskbox</span>
+      </div>
+      <p class="gate-tagline">
+        Your AI remembers <em>who</em> is who — without ever learning <em>who they actually are</em>.
+        Real values are encrypted in your browser before touching <code>vault.db</code>.
+      </p>
+      <div class="boundary-pills">
+        <span class="pill secret">🔒 vault.db: Ciphertext only</span>
+        <span class="pill safe">🛡️ aliases.db: AI-safe (:ro to MCP)</span>
+      </div>
+
+      <div id="gate-error" class="error-banner hidden"></div>
+
+      <!-- Setup form (first run) -->
+      <form id="setup-form" class="hidden">
+        <div class="field">
+          <label for="setup-pass">Create master passphrase</label>
+          <input id="setup-pass" type="password" placeholder="At least 8 characters" minlength="8" required />
+        </div>
+        <div class="field">
+          <label for="setup-pass-confirm">Confirm passphrase</label>
+          <input id="setup-pass-confirm" type="password" placeholder="Repeat passphrase" minlength="8" required />
+        </div>
+        <button id="setup-submit-btn" type="submit" class="btn primary block">Create Encrypted Vault</button>
+        <p class="inline-note">
+          Uses PBKDF2-SHA256 (600,000 iterations) + random 256-bit DEK wrapped with AES-256-GCM.
+          You will receive an offline Recovery Key right after setup.
+        </p>
+      </form>
+
+      <!-- Unlock form -->
+      <form id="unlock-form" class="hidden">
+        <div class="field">
+          <label for="unlock-pass">Master passphrase <span id="demo-badge" class="pill accent hidden">Demo vault</span></label>
+          <input id="unlock-pass" type="password" placeholder="Enter passphrase to unlock locally" required />
+        </div>
+        <button id="unlock-submit-btn" type="submit" class="btn primary block">Unlock Vault</button>
+        <div style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center;">
+          <button id="toggle-recovery-btn" type="button" class="btn sm">Use Recovery Key</button>
+          <button id="fill-demo-pass-btn" type="button" class="btn sm hidden">Fill Demo Passphrase</button>
+        </div>
+      </form>
+
+      <!-- Recovery unlock form -->
+      <form id="recovery-form" class="hidden">
+        <div class="field">
+          <label for="recovery-input">Offline Recovery Key</label>
+          <input id="recovery-input" type="text" class="mono" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required />
+        </div>
+        <button type="submit" class="btn secret-btn block">Unlock with Recovery Key</button>
+        <button id="back-to-pass-btn" type="button" class="btn sm" style="margin-top: 10px;">Back to Passphrase</button>
+      </form>
+
+      <div class="gate-divider">or try it instantly</div>
+      <button id="load-demo-btn" type="button" class="btn block">Load Decoy / Demo Vault (Rajesh, Elena, Offer B)</button>
+      <p class="inline-note">
+        Demo mode creates a fictional vault so you can test PII linting, Paste &amp; Scrub,
+        Paste &amp; Unmask, Ratio Mode, and the MCP Audit Log without entering real data.
+      </p>
+    </div>
+  </div>
+
+  <!-- ======================== MAIN APP SHELL ======================== -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark">
+          <span class="brand-icon">[[]]</span>
+          <span>maskbox</span>
+        </div>
+        <span id="app-demo-pill" class="pill accent hidden">Demo Vault</span>
+        <span class="pill safe" id="isolation-pill">2-DB Hard Isolation</span>
+      </div>
+      <div class="topbar-right">
+        <button id="toggle-blur-btn" class="btn sm" title="Blur or reveal real values for safe screen sharing">
+          👁️ Hide Secrets
+        </button>
+        <button id="lock-btn" class="btn sm">🔒 Lock</button>
+        <button id="panic-btn" class="btn sm danger" title="Immediately revoke all MCP access tokens">
+          🚨 Panic Revoke
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="vault">🗂️ Alias Vault</button>
+      <button class="tab-btn" data-tab="scrub">🧹 Paste &amp; Scrub</button>
+      <button class="tab-btn" data-tab="unmask">✨ Paste &amp; Unmask</button>
+      <button class="tab-btn" data-tab="audit">👀 What the AI Saw</button>
+      <button class="tab-btn" data-tab="security">⚙️ Security &amp; MCP</button>
+    </nav>
+
+    <!-- -------- TAB: ALIAS VAULT -------- -->
+    <section id="tab-vault" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>Persistent Alias Vault</h2>
+          <p>Amber left side stays encrypted in <code>vault.db</code>. Emerald right side is the only metadata exposed read-only to MCP.</p>
+        </div>
+        <button id="new-alias-btn" class="btn primary">+ Add Alias</button>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-card">
+          <div class="stat-label">Active Aliases</div>
+          <div class="stat-val" id="stat-aliases">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Context Packs</div>
+          <div class="stat-val" id="stat-packs">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">TTL Burner Contexts</div>
+          <div class="stat-val" id="stat-ttl">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Pending Proposals</div>
+          <div class="stat-val" id="stat-proposed">0</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input id="vault-search" type="text" placeholder="Search token, note, or tag…" />
+        <div id="pack-pills" class="pack-pills"></div>
+      </div>
+
+      <div id="alias-list" class="alias-grid"></div>
+    </section>
+
+    <!-- -------- TAB: PASTE & SCRUB -------- -->
+    <section id="tab-scrub" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h2>Paste &amp; Scrub (Input Shield)</h2>
+          <p>Sanitize raw emails, leases, or chats locally before pasting into ChatGPT or Claude.</p>
+        </div>
+        <button id="scrub-sample-btn" class="btn sm">Load Sample Email</button>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel">
+          <h3>Raw Text (Stays in Browser)</h3>
+          <p class="panel-sub">Detects known vault names/contacts + emails, phones, URLs, IDs &amp; currency amounts.</p>
+          <textarea id="scrub-input" style="min-height: 240px;" placeholder="Paste an email, lease, or chat thread before sending it to AI…"></textarea>
+          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+            <label style="font-size: 12.5px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input id="scrub-regex-toggle" type="checkbox" checked />
+              Also scrub unknown PII with <code>[[TEMP_*]]</code> tokens
+            </label>
+            <button id="run-scrub-btn" class="btn primary">Scrub Text</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>AI-Safe Scrubbed Prompt</h3>
+          <p class="panel-sub" id="scrub-summary">Paste text on the left to preview replacements.</p>
+          <textarea id="scrub-output" style="min-height: 240px;" class="mono" readonly placeholder="Scrubbed prompt will appear here…"></textarea>
+          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
+            <button id="copy-scrub-btn" class="btn primary">Copy Scrubbed Prompt</button>
+            <button id="use-temp-unmask-btn" class="btn">Keep Temp Map for Unmask</button>
+          </div>
+          <div id="scrub-replacements" class="lint-box" style="margin-top: 12px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- -------- TAB: PASTE & UNMASK -------- -->
+    <section id="tab-unmask" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h2>Paste &amp; Unmask (Output Shield)</h2>
+          <p>Paste the AI's draft (or open with <code>#draft=...</code> URL fragment, never sent to the server). Every swap happens locally.</p>
+        </div>
+        <button id="unmask-sample-btn" class="btn sm">Load Sample AI Draft</button>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel">
+          <h3>AI Draft with <code>[[TOKENS]]</code></h3>
+          <p class="panel-sub">Handles spaces, case changes, smart quotes, possessives, and variants like <code>[[LANDLORD:first]]</code>.</p>
+          <textarea id="unmask-input" style="min-height: 240px;" placeholder="Paste the AI response containing [[LANDLORD]], [[MANAGER:first]], etc.…"></textarea>
+          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <label for="unmask-pack-guard" style="font-size: 12px; color: var(--text-muted);">Scope guard:</label>
+              <select id="unmask-pack-guard" style="width: auto; padding: 6px 10px; font-size: 12px;">
+                <option value="all">Allow all packs</option>
+              </select>
+            </div>
+            <button id="copy-unmask-btn" class="btn primary">Unmask &amp; Copy</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Local Diff Preview</h3>
+          <p class="panel-sub" id="unmask-summary">Green = unmasked locally. Amber = cross-scope warning. Red = leftover unmatched token.</p>
+          <div id="unmask-preview" class="diff-preview"></div>
+          <div id="unmask-warnings" class="lint-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- -------- TAB: AUDIT LOG -------- -->
+    <section id="tab-audit" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h2>"What the AI Saw" Audit Log</h2>
+          <p>Exact JSON payloads returned by the isolated read-only MCP server — zero real values, ever.</p>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button id="refresh-audit-btn" class="btn sm">Refresh</button>
+          <button id="clear-audit-btn" class="btn sm danger">Clear Log</button>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom: 16px;">
+        <h3>Simulate Read-Only MCP Tool Call</h3>
+        <p class="panel-sub">Test the exact JSON response an AI client receives from <code>aliases.db</code>.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+          <select id="preview-tool" style="width: auto;">
+            <option value="list_aliases">list_aliases</option>
+            <option value="get_alias">get_alias</option>
+            <option value="search_context">search_context</option>
+            <option value="list_packs">list_packs</option>
+          </select>
+          <input id="preview-arg" type="text" placeholder="Optional pack, token, or query…" style="max-width: 260px;" />
+          <button id="run-preview-btn" class="btn primary">Run Safe Preview</button>
+        </div>
+      </div>
+
+      <div id="audit-list" class="audit-list"></div>
+    </section>
+
+    <!-- -------- TAB: SECURITY & MCP -------- -->
+    <section id="tab-security" class="tab-panel hidden">
+      <div class="section-header">
+        <div>
+          <h2>Security, Backups &amp; MCP Setup</h2>
+          <p>Manage hard isolation settings, MCP client config, tokens, passphrase rotation, and encrypted backups.</p>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <div class="panel">
+          <h3>Connect MCP Client (Claude Desktop / Cursor)</h3>
+          <p class="panel-sub">This launches <code>mcp_server/server.py</code> with read-only access to <code>aliases.db</code> only. Paste the issued token into <code>MASKBOX_MCP_TOKEN</code>. Panic Revoke is checked on every tool call.</p>
+          <pre id="mcp-config-pre" class="audit-pre"></pre>
+          <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
+            <button id="copy-mcp-config-btn" class="btn primary sm">Copy Config JSON</button>
+          </div>
+
+          <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
+
+          <h3>MCP Access Tokens</h3>
+          <p class="panel-sub">Issue pack-scoped tokens or trigger Panic Revoke above to revoke all instantly.</p>
+          <form id="create-token-form" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+            <input id="token-label" type="text" placeholder="Label (e.g. Work Laptop)" style="flex: 1; min-width: 140px;" required />
+            <input id="token-packs" type="text" placeholder="Packs (e.g. work or *)" value="*" style="width: 140px;" />
+            <button type="submit" class="btn sm primary">Issue</button>
+          </form>
+          <div id="new-token-banner" class="lint-item ok hidden" style="margin-bottom: 10px; word-break: break-all;"></div>
+          <div id="tokens-list" class="lint-box"></div>
+        </div>
+
+        <div class="panel">
+          <h3>Encrypted Backup &amp; Passphrase</h3>
+          <p class="panel-sub">Export a portable <code>.maskbox</code> file containing only ciphertext and safe metadata.</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;">
+            <button id="export-backup-btn" class="btn primary sm">Export .maskbox Backup</button>
+            <label class="btn sm" style="cursor: pointer;">
+              Import .maskbox
+              <input id="import-backup-input" type="file" accept=".maskbox,.json" class="hidden" />
+            </label>
+          </div>
+
+          <h3>Rotate Passphrase (Rewraps DEK Only)</h3>
+          <p class="panel-sub">Updates the KEK-wrapped DEK without re-encrypting every alias row.</p>
+          <form id="rotate-pass-form" style="display: flex; flex-direction: column; gap: 8px;">
+            <input id="new-pass-input" type="password" placeholder="New master passphrase (min 8 chars)" minlength="8" required />
+            <button type="submit" class="btn secret-btn sm" style="align-self: flex-start;">Rotate Passphrase</button>
+          </form>
+
+          <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
+
+          <h3>Pending AI-Proposed Notes</h3>
+          <p class="panel-sub">Optional review queue so AI can suggest context updates without write access to your vault.</p>
+          <div id="proposed-list" class="lint-box"></div>
+
+          <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
+
+          <h3>Danger Zone</h3>
+          <button id="reset-vault-btn" class="btn danger sm">Reset &amp; Wipe Both Local Databases</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ======================== ADD / EDIT ALIAS MODAL ======================== -->
+  <div id="alias-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="alias-modal-title">Add Alias</h3>
+        <button id="close-alias-modal-btn" class="btn sm" type="button">Close</button>
+      </div>
+      <form id="alias-form">
+        <div class="two-col">
+          <div class="field">
+            <label for="f-token">Alias Handle</label>
+            <input id="f-token" type="text" class="mono" placeholder="LANDLORD" required />
+          </div>
+          <div class="field">
+            <label for="f-pack">Context Pack</label>
+            <input id="f-pack" type="text" placeholder="housing, work, family, job-hunt…" value="general" required />
+          </div>
+        </div>
+
+        <div class="sub-box secret">
+          <div class="pane-label secret"><span>🔒 Browser-Encrypted Secret (vault.db only)</span><span>AES-256-GCM + AAD</span></div>
+          <div class="two-col">
+            <div class="field">
+              <label for="f-full">Full Real Value / Name</label>
+              <input id="f-full" type="text" placeholder="e.g. Rajesh Verma" required />
+            </div>
+            <div class="field">
+              <label for="f-first">First / Short Variant <span class="mono">:first</span></label>
+              <input id="f-first" type="text" placeholder="e.g. Rajesh" />
+            </div>
+            <div class="field">
+              <label for="f-phone">Phone Variant <span class="mono">:phone</span></label>
+              <input id="f-phone" type="text" placeholder="Optional" />
+            </div>
+            <div class="field">
+              <label for="f-email">Email Variant <span class="mono">:email</span></label>
+              <input id="f-email" type="text" placeholder="Optional" />
+            </div>
+          </div>
+          <div class="field" style="margin-bottom: 0;">
+            <label for="f-extra">Private Note (Never exposed to AI)</label>
+            <input id="f-extra" type="text" placeholder="Address, exact salary, policy number…" />
+          </div>
+        </div>
+
+        <div class="sub-box safe">
+          <div class="pane-label safe"><span>🛡️ AI-Safe Context (aliases.db — Read-Only MCP)</span><span>Live PII Linted</span></div>
+          <div class="two-col">
+            <div class="field">
+              <label for="f-style">Tone / Style</label>
+              <select id="f-style">
+                <option value="neutral">neutral</option>
+                <option value="formal">formal</option>
+                <option value="casual">casual</option>
+                <option value="concise">concise</option>
+                <option value="warm">warm</option>
+                <option value="firm">firm</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-pronouns">Pronouns (optional)</label>
+              <input id="f-pronouns" type="text" placeholder="he/him, she/her, they/them" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="f-safe-note">Safe Context Note</label>
+            <textarea id="f-safe-note" style="min-height: 78px;" placeholder="e.g. Prefers short formal messages; lease renewal in March."></textarea>
+            <div id="safe-note-lint" class="lint-box"></div>
+          </div>
+
+          <div class="field">
+            <label for="f-ratio">Safe Ratio / Band Label (Numeric Abstraction Mode)</label>
+            <input id="f-ratio" type="text" class="mono" placeholder="e.g. OFFER_B_DELTA: +18% vs baseline" />
+            <div class="ratio-calc">
+              <input id="rc-base" type="number" step="any" placeholder="Baseline (private)" />
+              <input id="rc-cand" type="number" step="any" placeholder="Candidate (private)" />
+              <button id="rc-compute-btn" type="button" class="btn sm">Compute %</button>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field" style="margin-bottom: 0;">
+              <label for="f-tags">Tags (comma-separated)</label>
+              <input id="f-tags" type="text" placeholder="lease, rent" />
+            </div>
+            <div class="field" style="margin-bottom: 0;">
+              <label for="f-ttl">Burner Context TTL (Auto-Destruct)</label>
+              <select id="f-ttl">
+                <option value="">Permanent</option>
+                <option value="preserve">Keep current expiry</option>
+                <option value="24">24 hours</option>
+                <option value="168">7 days</option>
+                <option value="720">30 days</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
+          <button id="cancel-alias-btn" type="button" class="btn">Cancel</button>
+          <button id="save-alias-btn" type="submit" class="btn primary">Encrypt &amp; Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================== RECOVERY KEY MODAL ======================== -->
+  <div id="recovery-modal" class="modal-backdrop hidden">
+    <div class="modal" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3>Save Your Offline Recovery Key</h3>
+      </div>
+      <p class="inline-note" style="margin-top: 0;">
+        maskbox is zero-knowledge — we cannot reset a forgotten passphrase. Print or store this key somewhere safe offline.
+      </p>
+      <div id="recovery-key-display" class="recovery-key-box"></div>
+      <div style="display: flex; justify-content: flex-end; gap: 8px;">
+        <button id="copy-recovery-btn" class="btn">Copy Key</button>
+        <button id="close-recovery-btn" class="btn primary">I Saved It</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

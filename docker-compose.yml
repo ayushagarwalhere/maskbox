@@ -1,0 +1,49 @@
+services:
+  vault_api:
+    build:
+      context: .
+      dockerfile: vault_api/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      MASKBOX_DATA_DIR: /data/aliases
+      MASKBOX_VAULT_DB: /data/vault/vault.db
+      MASKBOX_ALIASES_DB: /data/aliases/aliases.db
+      MASKBOX_AUDIT_LOG: /data/audit/mcp_audit.jsonl
+      MASKBOX_ACCESS_FILE: /data/access/mcp_access.json
+    volumes:
+      - vault_data:/data/vault:rw
+      - aliases_data:/data/aliases:rw
+      - audit_data:/data/audit:rw
+      - access_data:/data/access:rw
+    restart: unless-stopped
+
+  mcp_server:
+    build:
+      context: .
+      dockerfile: mcp_server/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      MASKBOX_ALIASES_DB: /data/aliases/aliases.db
+      MASKBOX_AUDIT_LOG: /data/audit/mcp_audit.jsonl
+      MASKBOX_ACCESS_FILE: /data/access/mcp_access.json
+      MASKBOX_MCP_TRANSPORT: streamable-http
+      MASKBOX_MCP_HOST: 0.0.0.0
+      MASKBOX_MCP_PORT: "8001"
+      MASKBOX_ALLOWED_PACKS: "*"
+    volumes:
+      # Hard physical isolation: NO vault_data mount.
+      # aliases.db is read-only. Token hashes are read-only. Proposals append to the audit volume.
+      - aliases_data:/data/aliases:ro
+      - access_data:/data/access:ro
+      - audit_data:/data/audit:rw
+    depends_on:
+      - vault_api
+    restart: unless-stopped
+
+volumes:
+  vault_data:
+  aliases_data:
+  audit_data:
+  access_data:

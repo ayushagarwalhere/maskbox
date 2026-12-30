@@ -144,11 +144,44 @@ Named **maskbox** deliberately to avoid confusion with **AliasVault** (an unrela
 
 ---
 
+## Quickstart (Prototype)
+
+Run the Vault API + E2EE Web Dashboard immediately (zero frontend build step):
+
+```bash
+pip install fastapi "uvicorn[standard]" pydantic
+uvicorn vault_api.main:app --reload --port 8000
+```
+
+Open http://localhost:8000 and click **Load Decoy / Demo Vault** to test PII linting, **Paste & Scrub**, **Paste & Unmask**, **Ratio Mode**, and **"What the AI Saw"** in seconds.
+
+To run the strictly isolated read-only MCP server with Claude Desktop / Cursor:
+
+```bash
+pip install mcp
+python mcp_server/server.py
+```
+
+Copy the generated JSON config from the dashboard's **Security & MCP** tab. To run both services in separate containers with `aliases.db` mounted `:ro` into `mcp_server`:
+
+```bash
+docker compose up --build
+```
+
+Run the CI isolation & API tests:
+
+```bash
+pip install pytest httpx
+pytest -v
+```
+
+---
+
 ## Status
 
-Early design & architecture stage. Planned first milestone:
-- [ ] Dual-SQLite scaffold (`vault_api/` + read-only `mcp_server/`) with `docker-compose.yml`
-- [ ] Browser-side Web Crypto (AES-256-GCM + AAD + KEK/DEK) vault dashboard
-- [ ] `safe_note` PII linter & **Paste & Unmask** diff view
-- [ ] TTL burner contexts & MCP Audit Log
-- [ ] Isolation tests verifying `mcp_server` can never access `vault.db`
+Working prototype implemented! First milestone progress:
+- [x] Dual-SQLite scaffold (`vault_api/` + read-only `mcp_server/`) with `docker-compose.yml`
+- [x] Browser-side Web Crypto (AES-256-GCM + AAD + KEK/DEK + Recovery Key) vault dashboard
+- [x] `safe_note` PII linter, **Paste & Scrub**, **Paste & Unmask** diff view, and Ratio Mode
+- [x] TTL burner contexts, Panic Revoke, encrypted `.maskbox` backup, and MCP Audit Log
+- [x] Isolation & API tests verifying `mcp_server` can never access `vault.db` or write `aliases.db`
