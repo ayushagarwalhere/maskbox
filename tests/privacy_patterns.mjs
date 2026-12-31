@@ -36,6 +36,15 @@ const MUST_CATCH = [
   ["rent hike ₹4,800/month", "currency", "₹4,800"],
   ["acct 123456789012", "account", "123456789012"],
   ["ssn 123-45-6789", "ssn", "123-45-6789"],
+  ["car KA01AB1234 parked", "vehicle", "KA01AB1234"],
+  ["car KA 01 AB 1234 parked", "vehicle", "KA 01 AB 1234"],
+  ["car KA-01-AB-1234 parked", "vehicle", "KA-01-AB-1234"],
+  ["bike MH12DE1433 outside", "vehicle", "MH12DE1433"],
+  ["cab DL3CAB1234 waiting", "vehicle", "DL3CAB1234"],
+  ["cab DL 3C AB 1234 waiting", "vehicle", "DL 3C AB 1234"],
+  ["old scooter KA05M1234", "vehicle", "KA05M1234"],
+  ["new car 22BH1234AA", "vehicle", "22BH1234AA"],
+  ["new car 22 BH 1234 AA", "vehicle", "22 BH 1234 AA"],
 ];
 
 for (const [text, id, value] of MUST_CATCH) {
@@ -53,6 +62,16 @@ for (const [text, id, value] of MUST_CATCH) {
 for (const text of ["lease renewal in March 2025", "meeting at 10:30", "flat 4B", "rent went up 12%"]) {
   assert.deepEqual(detectPii(text).matches, [], `false positive in "${text}"`);
 }
+
+// Vehicle plates need a real state code and the whole plate; PAN and IFSC keep their own kinds
+assert.deepEqual(detectPii("PAN ABCDE1234F").matches.map((m) => m.id), ["pan"]);
+assert.deepEqual(detectPii("IFSC HDFC0001234").matches.map((m) => m.id), ["ifsc"]);
+for (const text of ["KA01 is a code", "XY01AB1234 is not a plate", "the KA01AB form"]) {
+  assert.ok(!detectPii(text).matches.some((m) => m.id === "vehicle"), `vehicle false positive in "${text}"`);
+}
+assert.match(scrubText("my car KA01AB1234", [], true).scrubbedText, /\[\[TEMP_VEHICLE_1\]\]/);
+// The dashboard's exposure findings use the same linter, so a plate in a safe note is flagged
+assert.deepEqual(lintSafeNote("parks KA01AB1234 outside", []).map((f) => f.type), ["Vehicle registration number"]);
 
 // Card that fails Luhn is still scrubbed, as an account number
 assert.equal(detectPii("no 4111 1111 1111 1112").matches[0].id, "account");
