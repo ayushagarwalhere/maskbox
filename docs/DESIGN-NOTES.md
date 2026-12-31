@@ -42,7 +42,12 @@ The dashboard in `web/` follows the README's flow, architecture and feature list
 
 19. **CSRF guard.** Every write to `/api/*` needs an `X-Maskbox: 1` header, and a foreign or `null` Origin is refused. A drive-by cross-site POST can't wipe the vault or revoke tokens.
 
+20. **Argon2id key derivation.** `web/crypto.js` derives both KEKs with Argon2id from the vendored hash-wasm build (`web/vendor/hash-wasm-4.13.0/argon2.umd.min.js`, MIT, loaded as a classic script; the CSP gains only `'wasm-unsafe-eval'` so the WASM can compile). Parameters are `m = 64 MiB, t = 3, p = 1`: RFC 9106's low-memory profile, with one lane because the WASM build is single-threaded, so more lanes would only add time. That is about three times OWASP's 19 MiB / t = 2 minimum and still fits a phone browser tab. One derivation takes about 0.4 s in headless Chromium on the dev laptop (unlock about 0.45 s end to end), so phones should stay within a few seconds.
+    - **Stored per wrap.** `vault_meta` has `kdf_algo`, `kdf_iterations`, `kdf_memory_kib`, `kdf_parallelism` for the passphrase wrap and the same with a `recovery_` prefix for the recovery wrap. Backups carry the same fields.
+    - **Legacy vaults.** Missing fields mean PBKDF2 (`kdf_iterations` rounds), and a missing recovery KDF means "same as the passphrase's", which is what older vaults did. After a PBKDF2 unlock the browser re-wraps the same DEK under Argon2id and saves it (`PUT /api/vault/passphrase`, or `PUT /api/vault/recovery` for the recovery wrap), with one toast line. Before changing an older row's passphrase KDF, the server pins the old recovery KDF next to it, so the recovery key keeps working until it is used and upgraded too. If the save fails, the old wrap still opens and the upgrade is retried next unlock.
+    - **No silent downgrade.** If the WASM can't load, setup and Argon2id unlock show a clear error. The server refuses Argon2id below 19 MiB / t = 2 and PBKDF2 below 100,000 iterations.
+    - **Test hook.** The e2e suite sets `globalThis.__MASKBOX_TEST_KDF__` (1 MiB, t = 1) before the page loads, to keep runs short. The server only accepts params under the floor when it was started with `MASKBOX_ALLOW_TEST_KDF=1`, so even if the hook were set in a normal install, the vault could not be saved. `tests/kdf_vault.mjs` runs the real params in Node, including a known-answer check.
+
 ## Things noticed but not changed
 
-- KDF is PBKDF2-SHA256 at 600k rounds. Argon2id via WASM, which the README prefers, isn't in yet.
 - `vault_api` has no authentication of its own. It's meant to run on localhost. Don't expose port 8000 to a network.

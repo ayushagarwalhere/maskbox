@@ -42,7 +42,8 @@ def _chromium_path() -> str | None:
 def server(tmp_path_factory):
     data = tmp_path_factory.mktemp("maskbox-data")
     port = int(os.getenv("MASKBOX_E2E_PORT", "0")) or _free_port()
-    env = {**os.environ, "MASKBOX_DATA_DIR": str(data)}
+    # The server only accepts the tiny Argon2id params below (TEST_KDF) with this flag.
+    env = {**os.environ, "MASKBOX_DATA_DIR": str(data), "MASKBOX_ALLOW_TEST_KDF": "1"}
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "vault_api.main:app", "--port", str(port)],
         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -62,6 +63,11 @@ def server(tmp_path_factory):
     proc.wait(timeout=10)
 
 
+# Tiny Argon2id params keep the suite fast. crypto.js reads this hook; the vault API refuses
+# such params unless started with MASKBOX_ALLOW_TEST_KDF=1, as the server fixture does.
+TEST_KDF = "globalThis.__MASKBOX_TEST_KDF__ = {kdf_algo: 'argon2id', kdf_iterations: 1, kdf_memory_kib: 1024, kdf_parallelism: 1};"
+
+
 @pytest.fixture(scope="module")
 def browser():
     with sync_api.sync_playwright() as p:
@@ -76,8 +82,9 @@ def browser():
 def test_dashboard_end_to_end(server, browser, tmp_path) -> None:
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
     ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=server)
+    ctx.add_init_script(TEST_KDF)
     page = ctx.new_page()
-    # Key derivation (600k PBKDF2 rounds) is slow on a busy machine
+    # Key derivation is slow on a busy machine
     page.set_default_timeout(90_000)
     page.set_default_navigation_timeout(90_000)
     errors: list[str] = []
@@ -216,6 +223,93 @@ def test_dashboard_end_to_end(server, browser, tmp_path) -> None:
     page.locator("#app").wait_for()
     page.click('.nav-btn[data-view="vault"]')
     page.locator(".token-btn", has_text="[[BOSS]]").wait_for()
+
+    assert not errors, errors
+    ctx.close()
+
+
+# A vault and backup from before Argon2id: PBKDF2 for both wraps, no per-wrap KDF fields.
+LEGACY_BACKUP_JS = """async () => {
+  const c = await import('/static/crypto.js');
+  const legacy = { kdf_algo: 'PBKDF2-SHA256', kdf_iterations: 100000 };
+  const dek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+  const salt = c.randomBytes(16), rsalt = c.randomBytes(16);
+  const recoveryKey = c.generateRecoveryKey();
+  const w = await c.wrapDek(dek, await c.deriveKek('old vault pass', salt, legacy), 'maskbox:dek');
+  const r = await c.wrapDek(dek, await c.deriveKek(c.normalizeRecoveryKey(recoveryKey), rsalt, legacy), 'maskbox:recovery');
+  const enc = await c.encryptSecretPayload(dek, '[[LEGACYONE]]', { full: 'Meera Iyer' }, 'secret');
+  const bundle = {
+    format: 'maskbox-e2ee-v1',
+    vault_meta: { ...legacy, kdf_salt_b64: c.bytesToB64(salt), ...w, recovery_salt_b64: c.bytesToB64(rsalt),
+      recovery_wrapped_dek_b64: r.wrapped_dek_b64, recovery_wrapped_dek_iv_b64: r.wrapped_dek_iv_b64, is_demo: false },
+    aliases: [{ token: 'LEGACYONE', pack: 'general', ...enc }],
+  };
+  const res = await fetch('/api/backup/import', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Maskbox': '1' }, body: JSON.stringify(bundle) });
+  if (!res.ok) throw new Error(await res.text());
+  return recoveryKey;
+}"""
+
+
+def test_legacy_pbkdf2_vault_unlocks_and_upgrades(server, browser) -> None:
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script(TEST_KDF)
+    page = ctx.new_page()
+    page.set_default_timeout(90_000)
+    errors: list[str] = []
+    page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    meta = lambda: page.evaluate("fetch('/api/vault/meta').then(r => r.json())")  # noqa: E731
+
+    def unlock(passphrase: str) -> None:
+        page.locator('.step[data-step="unlock"]').wait_for()
+        page.fill("#unlock-pass", passphrase)
+        page.click("#unlock-submit-btn")
+
+    def see_alias() -> None:
+        page.locator("#app").wait_for()
+        page.click('.nav-btn[data-view="vault"]')
+        page.locator("#alias-list", has_text="Meera Iyer").wait_for()
+
+    page.goto(server + "/", wait_until="domcontentloaded")
+    recovery_key = page.evaluate(LEGACY_BACKUP_JS)  # restores an old-format backup
+    page.reload(wait_until="domcontentloaded")
+    assert meta()["kdf_algo"] == "PBKDF2-SHA256"
+
+    # wrong passphrase fails on the legacy wrap
+    unlock("not the passphrase")
+    page.get_by_text("That passphrase didn't work").wait_for()
+    assert page.locator("#app").is_hidden()
+
+    # right passphrase opens it and re-wraps the same DEK under Argon2id
+    unlock("old vault pass")
+    page.get_by_text("Upgraded this vault's key protection to Argon2id.").wait_for()
+    see_alias()
+    m = meta()
+    assert m["kdf_algo"] == "argon2id" and m["kdf_memory_kib"] == 1024
+    assert m["recovery_kdf_algo"] == "PBKDF2-SHA256"  # recovery wrap untouched until it is used
+
+    # after the upgrade it unlocks with Argon2id, and a wrong passphrase still fails
+    page.click("#lock-btn")
+    unlock("wrong again")
+    page.get_by_text("That passphrase didn't work").wait_for()
+    unlock("old vault pass")
+    see_alias()
+
+    # the legacy recovery wrap still works and upgrades itself
+    page.click("#lock-btn")
+    page.locator('.step[data-step="unlock"]').wait_for()
+    page.get_by_role("button", name="Use recovery key").click()
+    page.fill("#recovery-input", recovery_key.lower())
+    page.locator("#recovery-form").get_by_role("button").last.click()
+    page.get_by_text("upgraded it to Argon2id").wait_for()
+    see_alias()
+    assert meta()["recovery_kdf_algo"] == "argon2id"
+
+    page.click("#lock-btn")
+    page.get_by_role("button", name="Use recovery key").click()
+    page.fill("#recovery-input", recovery_key)
+    page.locator("#recovery-form").get_by_role("button").last.click()
+    see_alias()
 
     assert not errors, errors
     ctx.close()

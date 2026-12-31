@@ -1,11 +1,12 @@
 // maskbox service worker: caches the app shell so the dashboard opens offline.
 // API responses are never cached.
-const CACHE = "maskbox-shell-v1";
+const CACHE = "maskbox-shell-v2";
 const SHELL = [
   "/",
   "/static/styles.css",
   "/static/app.js",
   "/static/crypto.js",
+  "/static/vendor/hash-wasm-4.13.0/argon2.umd.min.js",
   "/static/privacy.js",
   "/static/exposure.js",
   "/static/demo.js",

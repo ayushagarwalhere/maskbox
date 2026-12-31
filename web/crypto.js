@@ -2,14 +2,36 @@
  * maskbox browser-side Web Crypto module (zero-knowledge E2EE).
  *
  * Hierarchy:
- *   Passphrase ──PBKDF2-SHA256 (600,000 iters, 16B salt)──> KEK (AES-256-GCM)
- *   Recovery Key ──PBKDF2-SHA256 (600,000 iters, 16B salt)──> Recovery KEK
+ *   Passphrase ──Argon2id (64 MiB, t=3, p=1, 16B salt)──> KEK (AES-256-GCM)
+ *   Recovery Key ──Argon2id (same params, own salt)──> Recovery KEK
  *   Random 256-bit DEK is wrapped by both KEK and Recovery KEK.
  *   Each alias payload is encrypted with DEK + fresh 96-bit IV + AAD = `${token}:secret`.
+ *
+ * Each wrap stores its own KDF name and parameters. Vaults made before Argon2id carry
+ * PBKDF2-SHA256 (600,000 iterations); they still open and are re-wrapped on first unlock.
+ * Argon2id comes from the vendored hash-wasm build (web/vendor/hash-wasm-4.13.0), loaded as
+ * a classic script that sets globalThis.hashwasm.
  */
 
-const KDF_ALGO = "PBKDF2-SHA256";
-const KDF_ITERATIONS = 600_000;
+const PBKDF2 = "PBKDF2-SHA256";
+const ARGON2ID = "argon2id";
+// RFC 9106's low-memory profile (64 MiB, 3 passes), with p=1 because the WASM build is
+// single-threaded, so extra lanes only add time. Well above OWASP's floor (19 MiB, t=2) and
+// still small enough for a phone browser tab. See docs/DESIGN-NOTES.md.
+export const ARGON2_PARAMS = Object.freeze({
+  kdf_algo: ARGON2ID,
+  kdf_iterations: 3,
+  kdf_memory_kib: 64 * 1024,
+  kdf_parallelism: 1,
+});
+
+// Test-only: the e2e suite sets this before the page loads to keep runs short. The vault API
+// refuses Argon2id params below the OWASP floor unless it runs with MASKBOX_ALLOW_TEST_KDF=1,
+// so a vault wrapped this way can never be stored by a normal install.
+function currentKdf() {
+  return globalThis.__MASKBOX_TEST_KDF__ || ARGON2_PARAMS;
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -54,10 +76,49 @@ export function normalizeRecoveryKey(raw) {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-export async function deriveKek(passphrase, saltBytes, iterations = KDF_ITERATIONS) {
+function kdfUnavailable(cause) {
+  const err = new Error("Argon2id could not load in this browser, so the vault can't derive its key. Reload the page; if it keeps happening, try another browser.");
+  err.kdfUnavailable = true;
+  err.cause = cause;
+  return err;
+}
+
+// Older vaults and backups have no recovery KDF fields: the recovery wrap used the
+// passphrase's settings, and before Argon2id those were always PBKDF2.
+function kdfOf(meta, prefix = "") {
+  const p = meta[`${prefix}kdf_algo`] ? prefix : "";
+  return {
+    kdf_algo: meta[`${p}kdf_algo`] || PBKDF2,
+    kdf_iterations: meta[`${p}kdf_iterations`],
+    kdf_memory_kib: meta[`${p}kdf_memory_kib`],
+    kdf_parallelism: meta[`${p}kdf_parallelism`],
+  };
+}
+
+export async function deriveKek(secret, saltBytes, kdf = currentKdf()) {
+  if (kdf.kdf_algo === ARGON2ID) {
+    const argon2id = globalThis.hashwasm?.argon2id;
+    if (!argon2id) throw kdfUnavailable();
+    let raw;
+    try {
+      raw = await argon2id({
+        password: secret,
+        salt: saltBytes,
+        iterations: kdf.kdf_iterations,
+        memorySize: kdf.kdf_memory_kib,
+        parallelism: kdf.kdf_parallelism,
+        hashLength: 32,
+        outputType: "binary",
+      });
+    } catch (err) {
+      throw kdfUnavailable(err); // e.g. WebAssembly blocked; never retry with weaker settings
+    }
+    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  if (kdf.kdf_algo !== PBKDF2) throw new Error(`Unknown key derivation "${kdf.kdf_algo}".`);
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(passphrase),
+    encoder.encode(secret),
     "PBKDF2",
     false,
     ["deriveKey"]
@@ -66,7 +127,7 @@ export async function deriveKek(passphrase, saltBytes, iterations = KDF_ITERATIO
     {
       name: "PBKDF2",
       salt: saltBytes,
-      iterations,
+      iterations: kdf.kdf_iterations,
       hash: "SHA-256",
     },
     keyMaterial,
@@ -123,83 +184,69 @@ export async function unwrapDek(wrappedB64, ivB64, kek, aadText = "maskbox:dek",
   );
 }
 
-export async function createVaultHeader(passphrase, isDemo = false) {
-  const salt = randomBytes(16);
-  const recoveryKey = generateRecoveryKey();
-  const recoverySalt = randomBytes(16);
-
-  const kek = await deriveKek(passphrase, salt, KDF_ITERATIONS);
-  const recoveryKek = await deriveKek(
-    normalizeRecoveryKey(recoveryKey),
-    recoverySalt,
-    KDF_ITERATIONS
-  );
-  const dek = await generateDek();
-
-  const wrappedMain = await wrapDek(dek, kek, "maskbox:dek");
-  const wrappedRec = await wrapDek(dek, recoveryKek, "maskbox:recovery");
-  // Hand back a non-extractable copy; the extractable one goes out of scope here.
-  const lockedDek = await crypto.subtle.importKey(
-    "raw",
-    await crypto.subtle.exportKey("raw", dek),
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"]
-  );
-
-  return {
-    dek: lockedDek,
-    recoveryKey,
-    meta: {
-      kdf_algo: KDF_ALGO,
-      kdf_iterations: KDF_ITERATIONS,
-      kdf_salt_b64: bytesToB64(salt),
-      wrapped_dek_b64: wrappedMain.wrapped_dek_b64,
-      wrapped_dek_iv_b64: wrappedMain.wrapped_dek_iv_b64,
-      recovery_salt_b64: bytesToB64(recoverySalt),
-      recovery_wrapped_dek_b64: wrappedRec.wrapped_dek_b64,
-      recovery_wrapped_dek_iv_b64: wrappedRec.wrapped_dek_iv_b64,
-      is_demo: isDemo,
-    },
-  };
+function lockDek(dek) {
+  return crypto.subtle
+    .exportKey("raw", dek)
+    .then((raw) => crypto.subtle.importKey("raw", raw, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
 }
 
-export async function unlockVaultWithPassphrase(meta, passphrase, extractable = false) {
-  const salt = b64ToBytes(meta.kdf_salt_b64);
-  const kek = await deriveKek(passphrase, salt, meta.kdf_iterations);
-  return unwrapDek(meta.wrapped_dek_b64, meta.wrapped_dek_iv_b64, kek, "maskbox:dek", extractable);
+const SALT_FIELD = { "": "kdf_salt_b64", recovery_: "recovery_salt_b64" };
+
+// Wrap the DEK under a fresh Argon2id KEK. prefix "" is the passphrase wrap, "recovery_" the recovery wrap.
+async function wrapWith(dek, secret, prefix, aadText) {
+  const kdf = currentKdf();
+  const salt = randomBytes(16);
+  const wrapped = await wrapDek(dek, await deriveKek(secret, salt, kdf), aadText);
+  const out = {
+    [SALT_FIELD[prefix]]: bytesToB64(salt),
+    [`${prefix}wrapped_dek_b64`]: wrapped.wrapped_dek_b64,
+    [`${prefix}wrapped_dek_iv_b64`]: wrapped.wrapped_dek_iv_b64,
+  };
+  for (const [k, v] of Object.entries(kdf)) out[prefix + k] = v;
+  return out;
+}
+
+// Returns { dek, upgrade }. upgrade is set when the wrap was legacy PBKDF2: the same DEK
+// re-wrapped under Argon2id, ready to save. Alias rows are untouched.
+async function openWrap(meta, secret, prefix, aadText, extractable) {
+  const kdf = kdfOf(meta, prefix);
+  const kek = await deriveKek(secret, b64ToBytes(meta[SALT_FIELD[prefix]]), kdf);
+  const legacy = kdf.kdf_algo !== ARGON2ID;
+  const dek = await unwrapDek(
+    meta[`${prefix}wrapped_dek_b64`],
+    meta[`${prefix}wrapped_dek_iv_b64`],
+    kek,
+    aadText,
+    extractable || legacy
+  );
+  if (!legacy) return { dek, upgrade: null };
+  // If Argon2id can't load, the old vault still opens; the upgrade is retried next unlock.
+  const upgrade = await wrapWith(dek, secret, prefix, aadText).catch(() => null);
+  return { dek: extractable ? dek : await lockDek(dek), upgrade };
+}
+
+export async function createVaultHeader(passphrase, isDemo = false) {
+  const recoveryKey = generateRecoveryKey();
+  const dek = await generateDek();
+  const main = await wrapWith(dek, passphrase, "", "maskbox:dek");
+  const rec = await wrapWith(dek, normalizeRecoveryKey(recoveryKey), "recovery_", "maskbox:recovery");
+  // Hand back a non-extractable copy; the extractable one goes out of scope here.
+  return { dek: await lockDek(dek), recoveryKey, meta: { ...main, ...rec, is_demo: isDemo } };
+}
+
+export function unlockVaultWithPassphrase(meta, passphrase, extractable = false) {
+  return openWrap(meta, passphrase, "", "maskbox:dek", extractable);
 }
 
 export async function unlockVaultWithRecovery(meta, recoveryKey, extractable = false) {
   if (!meta.recovery_salt_b64 || !meta.recovery_wrapped_dek_b64) {
     throw new Error("No recovery key configured for this vault.");
   }
-  const salt = b64ToBytes(meta.recovery_salt_b64);
-  const kek = await deriveKek(
-    normalizeRecoveryKey(recoveryKey),
-    salt,
-    meta.kdf_iterations
-  );
-  return unwrapDek(
-    meta.recovery_wrapped_dek_b64,
-    meta.recovery_wrapped_dek_iv_b64,
-    kek,
-    "maskbox:recovery",
-    extractable
-  );
+  return openWrap(meta, normalizeRecoveryKey(recoveryKey), "recovery_", "maskbox:recovery", extractable);
 }
 
-export async function rewrapDekWithPassphrase(dek, newPassphrase) {
-  const salt = randomBytes(16);
-  const kek = await deriveKek(newPassphrase, salt, KDF_ITERATIONS);
-  const wrapped = await wrapDek(dek, kek, "maskbox:dek");
-  return {
-    kdf_algo: KDF_ALGO,
-    kdf_iterations: KDF_ITERATIONS,
-    kdf_salt_b64: bytesToB64(salt),
-    wrapped_dek_b64: wrapped.wrapped_dek_b64,
-    wrapped_dek_iv_b64: wrapped.wrapped_dek_iv_b64,
-  };
+export function rewrapDekWithPassphrase(dek, newPassphrase) {
+  return wrapWith(dek, newPassphrase, "", "maskbox:dek");
 }
 
 export async function encryptSecretPayload(dek, token, secretObj, fieldName = "secret") {
