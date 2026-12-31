@@ -730,6 +730,7 @@ def owner_logged_in(request: Request) -> bool:
 LOGIN_WINDOW = 900
 LOGIN_FAILS_PER_CLIENT = 10
 LOGIN_FAILS_GLOBAL = 100
+GLOBAL_THROTTLE = 10  # seconds between attempts once the global cap is reached
 LOGIN_FAILS_MAX_KEYS = 10_000
 _GLOBAL_KEY = "*"
 
@@ -805,12 +806,13 @@ async def owner_login(request: Request) -> Response:
         return _login_page(next_path, "Cross-site request blocked.", 403)
     key = _client_key(request)
     now = time.time()
-    # Per client, plus a global cap so rotating addresses cannot buy unlimited guesses.
-    if (
-        len(_recent_fails(key, now)) >= LOGIN_FAILS_PER_CLIENT
-        or len(_recent_fails(_GLOBAL_KEY, now)) >= LOGIN_FAILS_GLOBAL
-    ):
+    # Per client: hard lockout. Global: past the cap, one attempt per GLOBAL_THROTTLE seconds,
+    # so rotating addresses can't buy fast guesses but also can't lock the owner out for good.
+    if len(_recent_fails(key, now)) >= LOGIN_FAILS_PER_CLIENT:
         return _login_page(next_path, "Too many attempts. Try again in 15 minutes.", 429)
+    glob = _recent_fails(_GLOBAL_KEY, now)
+    if len(glob) >= LOGIN_FAILS_GLOBAL and now - max(glob) < GLOBAL_THROTTLE:
+        return _login_page(next_path, "Too many attempts right now. Wait a few seconds and try again.", 429)
     ok = await run_in_threadpool(
         verify_password, _first(form, "password"), os.getenv("MASKBOX_OWNER_PASSWORD_HASH", "").strip()
     )

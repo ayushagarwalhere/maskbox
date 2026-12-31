@@ -652,6 +652,12 @@ def test_global_login_limit_and_bounded_store(stack, hosted, monkeypatch) -> Non
     fresh = hosted.post("/owner/login", data={"password": "correct horse battery"},
                         headers={"X-Forwarded-For": "6.6.6.6"}, follow_redirects=False)
     assert fresh.status_code == 429
+    # The cap throttles rather than locks: once the last failure is GLOBAL_THROTTLE old, the owner gets in.
+    g = stack.oauth._GLOBAL_KEY
+    stack.oauth._LOGIN_FAILS[g] = [t - stack.oauth.GLOBAL_THROTTLE - 1 for t in stack.oauth._LOGIN_FAILS[g]]
+    owner = hosted.post("/owner/login", data={"password": "correct horse battery"},
+                        headers={"X-Forwarded-For": "6.6.6.6"}, follow_redirects=False)
+    assert owner.status_code == 303
 
 
 def test_hosted_healthz_open_but_api_health_and_docs_closed(stack, hosted) -> None:

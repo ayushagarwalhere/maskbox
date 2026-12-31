@@ -30,7 +30,7 @@ export MASKBOX_TRUSTED_IP_HEADER="${MASKBOX_TRUSTED_IP_HEADER:-Fly-Client-IP}"
 
 # umask 027: vault files come out 0640, so the maskbox group (the MCP user) can read, not write.
 (umask 027 && exec setpriv --reuid=vault --regid=maskbox --init-groups \
-  uvicorn vault_api.main:app --host 127.0.0.1 --port 8000) &
+  uvicorn vault_api.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers) &
 # umask 007: audit and proposal files come out 0660 for the vault API to read and clear.
 (umask 007 && exec setpriv --reuid=mcp --regid=maskbox --init-groups \
   env -u MASKBOX_VAULT_DB -u MASKBOX_OWNER_PASSWORD_HASH \
