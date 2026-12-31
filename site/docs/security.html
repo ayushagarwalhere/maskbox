@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security model and cryptography · maskbox</title>
+<meta name="description" content="How maskbox encrypts your vault in the browser, isolates the MCP server from secrets, and what it does not protect against.">
+<link rel="canonical" href="https://ayushagarwalhere.github.io/maskbox/docs/security.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="maskbox">
+<meta property="og:title" content="Security model and cryptography · maskbox">
+<meta property="og:description" content="How maskbox encrypts your vault in the browser, isolates the MCP server from secrets, and what it does not protect against.">
+<meta property="og:url" content="https://ayushagarwalhere.github.io/maskbox/docs/security.html">
+<meta property="og:image" content="https://ayushagarwalhere.github.io/maskbox/assets/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<script>try{var t=localStorage.getItem("maskbox-site-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 12h1.5"/></symbol>
+<symbol id="i-unmask" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-scrub" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M15 15l5 5M20 15l-5 5"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a>
+    <nav class="nav" aria-label="Main">
+      <a href="../docs/index.html" aria-current="page">Docs</a>
+      <a href="../learn/index.html">Learn</a>
+      <a class="hide-sm" href="https://github.com/ayushagarwalhere/maskbox">GitHub</a>
+      <button type="button" class="theme-btn" aria-label="Switch theme" aria-pressed="false"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<div class="wrap page"><nav class="side" aria-label="Documentation"><h2>Documentation</h2><ul><li><a href="../docs/index.html">Overview</a></li><li><a href="../docs/getting-started.html">Getting started</a></li><li><a href="../docs/chatgpt.html">Using with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/packs-and-tokens.html">Packs &amp; scoped tokens</a></li><li><a href="../docs/scrub-and-unmask.html">Paste &amp; Scrub / Unmask</a></li><li><a href="../docs/burner-contexts.html">Burner contexts</a></li><li><a href="../docs/backups-and-recovery.html">Backups &amp; recovery</a></li><li><a href="../docs/security.html" aria-current="page">Security model</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html">Troubleshooting</a></li></ul></nav><article class="prose">
+<h1>Security model &amp; cryptography</h1>
+<p class="lede">What maskbox protects, how, and where its limits are. Everything here can be checked in the source.</p>
+<h2>Two databases, two boundaries</h2>
+<ul>
+<li><code>vault.db</code> holds only ciphertext of real values, plus wrapped keys. Only the vault API touches it.</li>
+<li><code>aliases.db</code> holds what an AI may see: tokens, packs, safe notes, pronouns, style, ratio labels, variants, tags and expiry times.</li>
+<li>The MCP server opens <code>aliases.db</code> read-only. In Docker it has no vault volume, and <code>aliases.db</code> and the token file are mounted <code>:ro</code>.</li>
+<li><code>tests/test_isolation.py</code> fails the build if <code>mcp_server/</code> imports crypto modules or references the vault database or secret columns.</li>
+</ul>
+<h2>Cryptography</h2>
+<div class="table-wrap"><table>
+<tbody>
+<tr><th scope="row">Where</th><td>In your browser, with the Web Crypto API. The server never sees your passphrase, recovery key or data key.</td></tr>
+<tr><th scope="row">Key derivation</th><td>Argon2id (PBKDF2-SHA256 with 600,000 iterations for older vaults, upgraded on unlock). A random 16-byte salt per key.</td></tr>
+<tr><th scope="row">Key hierarchy</th><td>A random 256-bit data key (DEK) encrypts your entries. It is wrapped by a key from your passphrase and, separately, by a key from your recovery key.</td></tr>
+<tr><th scope="row">Cipher</th><td>AES-256-GCM with a fresh random 96-bit IV for every encryption.</td></tr>
+<tr><th scope="row">Binding</th><td>Each entry is encrypted with <code>[[TOKEN]]:secret</code> as additional authenticated data, rebuilt by the browser. A tampered server can't swap two aliases' ciphertexts.</td></tr>
+<tr><th scope="row">Key handling</th><td>After unlock, the data key is non-extractable: page script can use it but can't read it out. The vault auto-locks after 5, 15 or 60 idle minutes (15 by default), or never.</td></tr>
+</tbody></table></div>
+<h2>Web hardening</h2>
+<ul>
+<li>A strict Content Security Policy (<code>script-src 'self'</code>, <code>frame-ancestors 'none'</code>), <code>Referrer-Policy: no-referrer</code> and <code>X-Frame-Options: DENY</code>.</li>
+<li>Every write to <code>/api/*</code> needs an <code>X-Maskbox: 1</code> header, and foreign or <code>null</code> origins are refused, so another website can't wipe your vault.</li>
+<li>No web fonts, CDNs or third-party scripts. The service worker never caches <code>/api/*</code>.</li>
+</ul>
+<h2>AI side</h2>
+<ul>
+<li>Six of seven MCP tools are read-only. <code>propose_note</code> only adds to a review queue.</li>
+<li>Tokens are stored as SHA-256 hashes and re-checked on every call.</li>
+<li><code>privacy_check</code> and <code>draft_with_aliases</code> log only metadata (lengths and counts), never the text.</li>
+<li>The ChatGPT widget makes no network calls, uses no storage, and inserts text with <code>textContent</code> only.</li>
+</ul>
+<h2>What it does not protect against</h2>
+<ul>
+<li>Anything you type or paste directly into a chat.</li>
+<li>Safe notes that identify someone through a combination of details. maskbox warns, but you decide.</li>
+<li>A compromised computer or browser while the vault is unlocked.</li>
+<li>Someone on your network reaching port 8000. The vault API has no login; keep it on localhost.</li>
+<li>Someone who learns a public tunnel URL while a no-auth ChatGPT connection is running. They can read the safe metadata of that token's packs, never real values.</li>
+<li>A weak passphrase. Key derivation slows guessing; it can't stop it.</li>
+</ul>
+<p>Found a problem? Please <a href="https://github.com/ayushagarwalhere/maskbox/issues">open an issue</a>.</p>
+<nav class="pager" aria-label="Previous and next page"><a href="../docs/backups-and-recovery.html">&larr; Backups &amp; recovery</a><a href="../docs/privacy.html">Privacy policy &rarr;</a></nav></article></div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a><p class="note" style="margin-top:12px">A local-first alias vault for using AI without handing it your real names and numbers.</p></div>
+      <div><h2>Product</h2><ul><li><a href="../docs/getting-started.html">Run it locally</a></li><li><a href="../docs/chatgpt.html">Use with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/security.html">Security model</a></li></ul></div>
+      <div><h2>Learn</h2><ul><li><a href="../learn/chat-history-and-memory.html">What AI chats keep</a></li><li><a href="../learn/quasi-identifiers.html">Quasi-identifiers</a></li><li><a href="../learn/everyday-tasks.html">Everyday tasks, safely</a></li><li><a href="../learn/india-aadhaar-pan-upi.html">Aadhaar, PAN &amp; UPI</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/ayushagarwalhere/maskbox">Source on GitHub</a></li><li><a href="https://github.com/ayushagarwalhere/maskbox/issues">Report an issue</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html">Troubleshooting</a></li></ul></div>
+    </div>
+    <p class="note">This website has no cookies, no analytics and no third-party requests. The only thing it stores is your light/dark choice, in your own browser.</p>
+  </div>
+</footer>
+</body>
+</html>
