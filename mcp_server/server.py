@@ -355,7 +355,7 @@ def query_search_context(
             "aliases": [],
             "error": f"Pack '{pack_norm}' is outside this MCP server's allowed scope.",
         }
-        _record_audit("search_context", {"query": query, "pack": pack}, result)
+        _record_audit("search_context", {"query_chars": len(query), "pack": pack}, result)
         return result
 
     with open_aliases_readonly(db_path) as conn:
@@ -383,7 +383,7 @@ def query_search_context(
         if not _is_expired(r["expires_at"]) and _pack_permitted(r["pack"], allowed)
     ]
     result = {"aliases": items}
-    _record_audit("search_context", {"query": query, "pack": pack}, result)
+    _record_audit("search_context", {"query_chars": len(query), "pack": pack}, result)
     return result
 
 
@@ -500,7 +500,7 @@ def query_alias_context(token: str, db_path: Path | None = None) -> dict[str, An
         bare = norm[2:-2]
         alias["usable_tokens"] = [norm] + [f"[[{bare}:{v}]]" for v in alias["variants"]]
         result = {"aliases": [alias], "guidance": DRAFT_GUIDANCE}
-    _record_audit("get_alias_context", {"token": token}, result)
+    _record_audit("get_alias_context", {"token": token} if "error" not in result else {"token_chars": len(token)}, {"error": "Alias not found, expired, or out of scope."} if "error" in result else result)
     return result
 
 
@@ -575,6 +575,8 @@ def _luhn_ok(raw: str) -> bool:
 # Order matters: long numbers (cards, Aadhaar) run before phones so a phone rule never takes
 # half of a card number and leaves the rest behind.
 _NOT_DIGIT_BEFORE = r"(?<![\w+])"
+# Indian state/UT codes that start a vehicle registration (incl. older OR, UA, DN, DD).
+_VEHICLE_STATES = "AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TG|TN|TR|TS|UA|UK|UP|WB"
 PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, Any]] = [
     ("email", "Email address", "high", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "TEMP_EMAIL", None),
     ("upi", "UPI handle", "high", re.compile(r"\b[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}\b"), "TEMP_UPI", None),
@@ -588,6 +590,10 @@ PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, Any]] = [
     ("pan", "PAN-like ID", "high", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "TEMP_ID", None),
     ("ifsc", "IFSC bank code", "medium", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"), "TEMP_BANK", None),
     ("iban", "IBAN account", "high", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"), "TEMP_ACCOUNT", None),
+    # KA01AB1234, KA 01 AB 1234, DL3CAB1234, KA05M1234, BH-series 22BH1234AA. Same rule as web/privacy.js.
+    ("vehicle", "Vehicle registration number", "high",
+     re.compile(rf"\b(?:(?:{_VEHICLE_STATES})[ -]?\d{{1,2}}[ -]?[A-Z](?:[ -]?[A-Z]){{0,2}}[ -]?\d{{4}}|\d{{2}}[ -]?BH[ -]?\d{{4}}[ -]?[A-Z]{{1,2}})\b"),
+     "TEMP_VEHICLE", None),
     ("phone", "Phone number", "high",
      re.compile(_NOT_DIGIT_BEFORE + r"(?:\+91[ .-]?|0)?[6-9]\d{4}[ .-]?\d{5}(?![\w])"), "TEMP_PHONE", None),
     ("phone", "Phone number", "high",

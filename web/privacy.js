@@ -17,6 +17,8 @@ function luhnOk(raw) {
 }
 
 const ND = "(?<![\\w+])"; // not preceded by a word char or "+"
+// Indian state/UT codes that start a vehicle registration (incl. older OR, UA, DN, DD).
+const VEHICLE_STATES = "AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TG|TN|TR|TS|UA|UK|UP|WB";
 const SALARY_WORDS = "(?:salary|ctc|pay|paid|package|offer|stipend|income|rent|base|bonus|earn(?:s|ing)?)";
 
 /**
@@ -41,6 +43,12 @@ export const PII_RULES = [
   { id: "pan", label: "PAN-like ID", severity: "high", tempPrefix: "TEMP_ID", regex: /\b[A-Z]{5}\d{4}[A-Z]\b/g },
   { id: "ifsc", label: "IFSC bank code", severity: "medium", tempPrefix: "TEMP_BANK", regex: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g },
   { id: "iban", label: "IBAN account", severity: "high", tempPrefix: "TEMP_ACCOUNT", regex: /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g },
+  {
+    // KA01AB1234, KA 01 AB 1234, DL3CAB1234, KA05M1234, and BH-series 22BH1234AA.
+    // The state code must be real and the full plate present, so "KA01" alone or a PAN never matches.
+    id: "vehicle", label: "Vehicle registration number", severity: "high", tempPrefix: "TEMP_VEHICLE",
+    regex: new RegExp(`\\b(?:(?:${VEHICLE_STATES})[ -]?\\d{1,2}[ -]?[A-Z](?:[ -]?[A-Z]){0,2}[ -]?\\d{4}|\\d{2}[ -]?BH[ -]?\\d{4}[ -]?[A-Z]{1,2})\\b`, "g"),
+  },
   { id: "passport", label: "Passport-like number", severity: "high", tempPrefix: "TEMP_ID", regex: /\b[A-Z][1-9]\d{6}\b/g },
   {
     id: "date", label: "Exact date (e.g. date of birth)", severity: "medium", tempPrefix: "TEMP_DATE",

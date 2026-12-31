@@ -24,6 +24,15 @@ AUDIT_LOG_PATH = Path(os.getenv("MASKBOX_AUDIT_LOG", str(DATA_DIR / "mcp_audit.j
 # Token hashes and the panic lock only. The MCP process reads this file and never opens vault.db.
 ACCESS_FILE_PATH = Path(os.getenv("MASKBOX_ACCESS_FILE", str(DATA_DIR / "mcp_access.json")))
 
+KDF_EXTRA_COLUMNS = (
+    ("kdf_memory_kib", "INTEGER"),
+    ("kdf_parallelism", "INTEGER"),
+    ("recovery_kdf_algo", "TEXT"),
+    ("recovery_kdf_iterations", "INTEGER"),
+    ("recovery_kdf_memory_kib", "INTEGER"),
+    ("recovery_kdf_parallelism", "INTEGER"),
+)
+
 
 def ensure_parent_dirs() -> None:
     VAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -146,6 +155,12 @@ def init_databases() -> None:
             );
             """
         )
+        # Argon2id params per wrap. Vaults made before this have them NULL, which means
+        # PBKDF2 as kdf_algo/kdf_iterations say, for both the passphrase and recovery wraps.
+        have = {r[1] for r in vconn.execute("PRAGMA table_info(vault_meta)")}
+        for col, kind in KDF_EXTRA_COLUMNS:
+            if col not in have:
+                vconn.execute(f"ALTER TABLE vault_meta ADD COLUMN {col} {kind}")
 
     with connect_aliases_db() as aconn:
         aconn.executescript(

@@ -25,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import oauth
 from .db import (
@@ -33,6 +33,7 @@ from .db import (
     ALIASES_DB_PATH,
     AUDIT_LOG_PATH,
     BASE_DIR,
+    KDF_EXTRA_COLUMNS,
     VAULT_DB_PATH,
     connect_aliases_db,
     connect_vault_db,
@@ -124,24 +125,75 @@ def sweep_expired_aliases() -> int:
 # ---------------------------------------------------------------------------
 
 
-class VaultSetupRequest(BaseModel):
-    kdf_algo: str = "PBKDF2-SHA256"
-    kdf_iterations: int = Field(ge=100_000, le=5_000_000)
+KdfAlgo = Literal["PBKDF2-SHA256", "argon2id"]
+KDF_EXTRA_FIELDS = tuple(col for col, _ in KDF_EXTRA_COLUMNS)
+
+
+def _check_kdf(m: BaseModel, prefix: str) -> None:
+    """Refuse wraps weaker than the floors below. The browser picks the params; this stops a
+    buggy or test client from storing a vault that is cheap to brute-force."""
+    algo = getattr(m, f"{prefix}kdf_algo")
+    t = getattr(m, f"{prefix}kdf_iterations")
+    if algo == "PBKDF2-SHA256":
+        if t is None or not 100_000 <= t <= 5_000_000:
+            raise ValueError("PBKDF2 needs 100,000 to 5,000,000 iterations.")
+        return
+    mem = getattr(m, f"{prefix}kdf_memory_kib")
+    par = getattr(m, f"{prefix}kdf_parallelism")
+    # OWASP minimum is 19 MiB, t=2. The e2e suite runs the server with this flag to use tiny params.
+    min_mem, min_t = (8, 1) if os.getenv("MASKBOX_ALLOW_TEST_KDF") == "1" else (19 * 1024, 2)
+    if None in (t, mem, par) or not (
+        min_mem <= mem <= 1024 * 1024 and min_t <= t <= 10 and 1 <= par <= 4 and mem >= 8 * par
+    ):
+        raise ValueError("Argon2id needs at least 19 MiB of memory and 2 passes (the OWASP minimum).")
+
+
+class _KdfChecked(BaseModel):
+    @model_validator(mode="after")
+    def _kdf_strength(self):
+        for prefix in ("", "recovery_"):
+            if getattr(self, f"{prefix}kdf_algo", None):
+                _check_kdf(self, prefix)
+        return self
+
+
+class VaultSetupRequest(_KdfChecked):
+    kdf_algo: KdfAlgo = "PBKDF2-SHA256"
+    kdf_iterations: int
+    kdf_memory_kib: int | None = None
+    kdf_parallelism: int | None = None
     kdf_salt_b64: str
     wrapped_dek_b64: str
     wrapped_dek_iv_b64: str
+    # NULL recovery KDF fields: an older vault, whose recovery wrap used the passphrase's KDF.
+    recovery_kdf_algo: KdfAlgo | None = None
+    recovery_kdf_iterations: int | None = None
+    recovery_kdf_memory_kib: int | None = None
+    recovery_kdf_parallelism: int | None = None
     recovery_salt_b64: str | None = None
     recovery_wrapped_dek_b64: str | None = None
     recovery_wrapped_dek_iv_b64: str | None = None
     is_demo: bool = False
 
 
-class PassphraseRotateRequest(BaseModel):
-    kdf_algo: str = "PBKDF2-SHA256"
-    kdf_iterations: int = Field(ge=100_000, le=5_000_000)
+class PassphraseRotateRequest(_KdfChecked):
+    kdf_algo: KdfAlgo = "PBKDF2-SHA256"
+    kdf_iterations: int
+    kdf_memory_kib: int | None = None
+    kdf_parallelism: int | None = None
     kdf_salt_b64: str
     wrapped_dek_b64: str
     wrapped_dek_iv_b64: str
+
+
+class RecoveryRewrapRequest(_KdfChecked):
+    recovery_kdf_algo: KdfAlgo
+    recovery_kdf_iterations: int
+    recovery_kdf_memory_kib: int | None = None
+    recovery_kdf_parallelism: int | None = None
+    recovery_salt_b64: str
+    recovery_wrapped_dek_b64: str
+    recovery_wrapped_dek_iv_b64: str
 
 
 class AliasUpsertRequest(BaseModel):
@@ -241,7 +293,8 @@ app.add_middleware(
 
 
 DASHBOARD_CSP = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    # 'wasm-unsafe-eval' lets the vendored Argon2id WebAssembly compile; it does not allow eval().
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 )
@@ -373,10 +426,20 @@ def get_vault_meta() -> dict[str, Any]:
         "recovery_salt_b64": row["recovery_salt_b64"],
         "recovery_wrapped_dek_b64": row["recovery_wrapped_dek_b64"],
         "recovery_wrapped_dek_iv_b64": row["recovery_wrapped_dek_iv_b64"],
+        **{k: row[k] for k in KDF_EXTRA_FIELDS},
         "is_demo": bool(row["is_demo"]),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+
+
+def _insert_vault_meta(vconn: sqlite3.Connection, m: VaultSetupRequest, now: str) -> None:
+    cols = [c for c in VaultSetupRequest.model_fields if c != "is_demo"]
+    vconn.execute(
+        f"INSERT INTO vault_meta (id, version, {', '.join(cols)}, is_demo, created_at, updated_at) "
+        f"VALUES (1, 1, {', '.join('?' * len(cols))}, ?, ?, ?)",
+        (*(getattr(m, c) for c in cols), 1 if m.is_demo else 0, now, now),
+    )
 
 
 @app.post("/api/vault/setup", status_code=201)
@@ -389,29 +452,7 @@ def setup_vault(payload: VaultSetupRequest) -> dict[str, Any]:
                 status_code=409,
                 detail="Vault is already initialized. Reset it first if you want a new vault.",
             )
-        vconn.execute(
-            """
-            INSERT INTO vault_meta (
-                id, version, kdf_algo, kdf_iterations, kdf_salt_b64,
-                wrapped_dek_b64, wrapped_dek_iv_b64,
-                recovery_salt_b64, recovery_wrapped_dek_b64, recovery_wrapped_dek_iv_b64,
-                is_demo, created_at, updated_at
-            ) VALUES (1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                payload.kdf_algo,
-                payload.kdf_iterations,
-                payload.kdf_salt_b64,
-                payload.wrapped_dek_b64,
-                payload.wrapped_dek_iv_b64,
-                payload.recovery_salt_b64,
-                payload.recovery_wrapped_dek_b64,
-                payload.recovery_wrapped_dek_iv_b64,
-                1 if payload.is_demo else 0,
-                now,
-                now,
-            ),
-        )
+        _insert_vault_meta(vconn, payload, now)
     return {"initialized": True, "created_at": now, "is_demo": payload.is_demo}
 
 
@@ -423,23 +464,34 @@ def rotate_passphrase(payload: PassphraseRotateRequest) -> dict[str, Any]:
         existing = vconn.execute("SELECT id FROM vault_meta WHERE id = 1").fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Vault is not initialized.")
+        # An older row's recovery wrap uses the passphrase KDF; pin it before that changes.
         vconn.execute(
             """
             UPDATE vault_meta
-               SET kdf_algo = ?, kdf_iterations = ?, kdf_salt_b64 = ?,
-                   wrapped_dek_b64 = ?, wrapped_dek_iv_b64 = ?, updated_at = ?
-             WHERE id = 1
-            """,
-            (
-                payload.kdf_algo,
-                payload.kdf_iterations,
-                payload.kdf_salt_b64,
-                payload.wrapped_dek_b64,
-                payload.wrapped_dek_iv_b64,
-                now,
-            ),
+               SET recovery_kdf_algo = kdf_algo, recovery_kdf_iterations = kdf_iterations,
+                   recovery_kdf_memory_kib = kdf_memory_kib, recovery_kdf_parallelism = kdf_parallelism
+             WHERE id = 1 AND recovery_kdf_algo IS NULL
+            """
         )
+        _update_vault_meta(vconn, payload, now)
     return {"updated": True, "updated_at": now}
+
+
+@app.put("/api/vault/recovery")
+def rewrap_recovery(payload: RecoveryRewrapRequest) -> dict[str, Any]:
+    """Replace the recovery-key wrap of the same DEK (used to move it from PBKDF2 to Argon2id)."""
+    now = utc_iso()
+    with connect_vault_db() as vconn:
+        if not vconn.execute("SELECT id FROM vault_meta WHERE id = 1").fetchone():
+            raise HTTPException(status_code=404, detail="Vault is not initialized.")
+        _update_vault_meta(vconn, payload, now)
+    return {"updated": True, "updated_at": now}
+
+
+def _update_vault_meta(vconn: sqlite3.Connection, payload: BaseModel, now: str) -> None:
+    fields = payload.model_dump()
+    sets = ", ".join(f"{k} = ?" for k in fields)
+    vconn.execute(f"UPDATE vault_meta SET {sets}, updated_at = ? WHERE id = 1", (*fields.values(), now))
 
 
 @app.post("/api/vault/reset")
@@ -1071,6 +1123,7 @@ def export_backup() -> JSONResponse:
             "recovery_salt_b64": meta["recovery_salt_b64"],
             "recovery_wrapped_dek_b64": meta["recovery_wrapped_dek_b64"],
             "recovery_wrapped_dek_iv_b64": meta["recovery_wrapped_dek_iv_b64"],
+            **{k: meta[k] for k in KDF_EXTRA_FIELDS},
             "is_demo": bool(meta["is_demo"]),
         },
         "aliases": [
@@ -1091,30 +1144,7 @@ def import_backup(bundle: BackupImportRequest) -> dict[str, Any]:
     with connect_vault_db() as vconn:
         vconn.execute("DELETE FROM vault_secrets")
         vconn.execute("DELETE FROM vault_meta")
-        m = bundle.vault_meta
-        vconn.execute(
-            """
-            INSERT INTO vault_meta (
-                id, version, kdf_algo, kdf_iterations, kdf_salt_b64,
-                wrapped_dek_b64, wrapped_dek_iv_b64,
-                recovery_salt_b64, recovery_wrapped_dek_b64, recovery_wrapped_dek_iv_b64,
-                is_demo, created_at, updated_at
-            ) VALUES (1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                m.kdf_algo,
-                m.kdf_iterations,
-                m.kdf_salt_b64,
-                m.wrapped_dek_b64,
-                m.wrapped_dek_iv_b64,
-                m.recovery_salt_b64,
-                m.recovery_wrapped_dek_b64,
-                m.recovery_wrapped_dek_iv_b64,
-                1 if m.is_demo else 0,
-                now,
-                now,
-            ),
-        )
+        _insert_vault_meta(vconn, bundle.vault_meta, now)
         for item in bundle.aliases:
             norm = normalize_token(item.token)
             vconn.execute(

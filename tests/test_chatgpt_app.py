@@ -162,6 +162,13 @@ PII_CASES = [
     ("DE89370400440532013000", "iban"),
     ("123456789012345", "account_number"),
     ("₹45,000", "currency"),
+    ("KA01AB1234", "vehicle"),
+    ("KA 01 AB 1234", "vehicle"),
+    ("KA-01-AB-1234", "vehicle"),
+    ("MH12DE1433", "vehicle"),
+    ("DL3CAB1234", "vehicle"),
+    ("KA05M1234", "vehicle"),
+    ("22BH1234AA", "vehicle"),
 ]
 
 
@@ -180,6 +187,12 @@ def test_privacy_check_catches_each_format_whole(env, value: str, kind: str) -> 
     for run in _digit_runs(value):
         assert run not in scrubbed
     assert value not in json.dumps(res, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("text", ["KA01 is a code", "XY01AB1234 is not a plate", "the KA01AB form"])
+def test_privacy_check_needs_a_whole_plate_with_a_real_state_code(env, text: str) -> None:
+    res = mcp_srv.query_privacy_check(text)["privacy_check"]
+    assert "vehicle" not in [f["kind"] for f in res["findings"]]
 
 
 def test_privacy_check_mixed_text_leaves_no_digits_and_logs_metadata_only(env) -> None:
@@ -279,3 +292,11 @@ def test_mcp_protocol_tools_widget_and_no_secret_leak(env) -> None:
     # propose_note queued a suggestion but aliases.db is byte-for-byte unchanged.
     assert hashlib.sha256(env.db.read_bytes()).hexdigest() == before
     assert "Friday syncs" in (env.tmp / "mcp_proposals.jsonl").read_text(encoding="utf-8")
+
+
+def test_audit_log_never_keeps_names_the_ai_typed(env) -> None:
+    mcp_srv.query_search_context("Zorawar Kapoorqx")
+    mcp_srv.query_alias_context("Zorawar Kapoorqx")
+    audit = (env.tmp / "audit.jsonl").read_text(encoding="utf-8")
+    assert "Zorawar" not in audit and "Kapoorqx" not in audit
+    assert '"query_chars": 16' in audit and '"token_chars": 16' in audit
