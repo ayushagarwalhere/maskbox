@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maskbox"
+version = "0.2.0"
+description = "Local-first zero-knowledge alias vault with an isolated, read-only MCP server."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ayush Agarwal" }]
+requires-python = ">=3.11"
+keywords = ["privacy", "mcp", "pii", "alias", "vault", "zero-knowledge"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: FastAPI",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+]
+# Keep in step with requirements.txt and the two Dockerfiles.
+dependencies = [
+    "fastapi>=0.115.0,<1",
+    "uvicorn[standard]>=0.32.0,<1",
+    "pydantic>=2.9.0,<3",
+    "mcp>=2.1,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<10",
+    "httpx>=0.27.0,<1",
+    "pyyaml>=6.0,<7",
+    "playwright>=1.48,<2",
+    "ruff>=0.8,<1",
+]
+
+[project.scripts]
+maskbox = "maskbox_cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ayushagarwalhere/maskbox"
+Issues = "https://github.com/ayushagarwalhere/maskbox/issues"
+Changelog = "https://github.com/ayushagarwalhere/maskbox/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+# shortcut: web/ and docs/ are read from the source tree, so install from a clone (pip install -e .); package them as data if a PyPI wheel is ever needed.
+packages = ["vault_api", "mcp_server"]
+py-modules = ["maskbox_cli"]
+
+[tool.setuptools.package-data]
+mcp_server = ["widget.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["site"]
+
+[tool.ruff.lint]
+# Errors, pyflakes, warnings and bugbear. Line length is left to review, not the linter.
+select = ["E", "F", "W", "B"]
+ignore = ["E501"]
