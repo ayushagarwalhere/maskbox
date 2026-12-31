@@ -149,7 +149,7 @@ def test_privacy_check_flags_pii_without_echoing_it(env) -> None:
     assert kinds == ["email", "phone", "pan", "upi", "currency"]
     assert res["status"] == "flagged"
     assert "[[TEMP_EMAIL_1]]" in res["scrubbed_text"]
-    assert "already sent to ChatGPT" in res["note"]
+    assert "already sent to the chat" in res["note"]
 
     out = json.dumps(res, ensure_ascii=False)
     for raw in ["555 0134", "rajesh.verma@example.com", "ABCDE1234F", "rajesh@ybl", "45,000"]:

@@ -506,7 +506,7 @@ PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, int]] = [
 ]
 
 PRIVACY_NOTE = (
-    "This text was already sent to ChatGPT, so the model has seen it. Use this check before you "
+    "This text was already sent to the chat (ChatGPT or another assistant), so the model has seen it. Use this check before you "
     "reuse, forward or save the text. Next time, run it through Paste & Scrub in the maskbox "
     "dashboard first so only [[TOKENS]] reach the chat. Pattern checks miss names and "
     "quasi-identifiers; this server cannot see your vault, so it cannot spot saved entries."
