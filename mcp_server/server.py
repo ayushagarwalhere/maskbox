@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.types import ToolAnnotations
@@ -37,7 +37,7 @@ AUDIT_LOG_PATH = Path(os.getenv("MASKBOX_AUDIT_LOG", str(DATA_DIR / "mcp_audit.j
 ACCESS_FILE_PATH = Path(os.getenv("MASKBOX_ACCESS_FILE", str(DATA_DIR / "mcp_access.json")))
 WIDGET_PATH = Path(__file__).resolve().parent / "widget.html"
 # Bump the version suffix whenever widget.html changes; ChatGPT caches templates by URI.
-WIDGET_URI = "ui://widget/maskbox-cards-v1.html"
+WIDGET_URI = "ui://widget/maskbox-cards-v2.html"
 WIDGET_MIME = "text/html;profile=mcp-app"
 
 # Set for the duration of one tool call when a bearer token narrows pack scope.
@@ -462,7 +462,7 @@ def query_draft_with_aliases(draft: str = "", db_path: Path | None = None) -> di
     draft = (draft or "").strip()[:8000]
     if not draft:
         result: dict[str, Any] = {"guidance": DRAFT_GUIDANCE, "available_tokens": sorted(known)}
-        _record_audit("draft_with_aliases", args, result)
+        _record_audit("draft_with_aliases", args, {"mode": "guidance", "available_tokens": len(known)})
         return result
 
     used: list[str] = []
@@ -489,20 +489,53 @@ def query_draft_with_aliases(draft: str = "", db_path: Path | None = None) -> di
             + ("Rewrite or drop the unknown tokens first." if unknown else "All tokens are known.")
         ),
     }
-    _record_audit("draft_with_aliases", args, result)
+    # Metadata only: the draft and its unmask link never go to the audit log.
+    _record_audit(
+        "draft_with_aliases",
+        args,
+        {"mode": "check", "tokens_used": len(used), "unknown_tokens": len(unknown)},
+    )
     return result
 
 
-# Same rules, order and temp-token prefixes as web/privacy.js so results match the dashboard.
-PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, int]] = [
-    ("email", "Email address", "high", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "TEMP_EMAIL", 0),
-    ("phone", "Phone number", "high", re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)\d{3,5}[\s.-]?\d{3,5}\b"), "TEMP_PHONE", 9),
-    ("url", "URL / link", "medium", re.compile(r"\bhttps?://[^\s<>'\"]+", re.I), "TEMP_URL", 0),
-    ("ssn", "SSN-like ID", "high", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "TEMP_ID", 0),
-    ("pan", "PAN-like ID", "high", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "TEMP_ID", 0),
-    ("upi", "UPI handle", "high", re.compile(r"\b[a-zA-Z0-9._-]{2,}@(?:upi|okaxis|okicici|oksbi|okhdfcbank|ybl|ibl|axl|paytm)\b", re.I), "TEMP_UPI", 0),
-    ("iban", "IBAN account", "high", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"), "TEMP_ACCOUNT", 0),
-    ("currency", "Exact currency amount", "medium", re.compile(r"(?:[$€£₹]|USD|INR|EUR|GBP)\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?(?:k|K|L|Cr|lakhs?|crores?|m|M))?\b"), "TEMP_AMOUNT", 0),
+def _digits(raw: str) -> str:
+    return "".join(ch for ch in raw if ch.isdigit())
+
+
+def _luhn_ok(raw: str) -> bool:
+    nums = [int(d) for d in _digits(raw)][::-1]
+    total = sum(n if i % 2 == 0 else (n * 2 - 9 if n * 2 > 9 else n * 2) for i, n in enumerate(nums))
+    return total % 10 == 0
+
+
+# A rule: (kind, label, severity, regex, temp-token prefix, classify).
+# classify(raw) may return a different (kind, label, severity, prefix), or None to leave the match alone.
+# Order matters: long numbers (cards, Aadhaar) run before phones so a phone rule never takes
+# half of a card number and leaves the rest behind.
+_NOT_DIGIT_BEFORE = r"(?<![\w+])"
+PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, Any]] = [
+    ("email", "Email address", "high", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "TEMP_EMAIL", None),
+    ("upi", "UPI handle", "high", re.compile(r"\b[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}\b"), "TEMP_UPI", None),
+    ("url", "URL / link", "medium", re.compile(r"\bhttps?://[^\s<>'\"]+", re.I), "TEMP_URL", None),
+    ("card", "Payment card number", "high",
+     re.compile(_NOT_DIGIT_BEFORE + r"\d(?:[ -]?\d){12,18}(?![\w])"), "TEMP_CARD",
+     lambda raw: None if _luhn_ok(raw) else ("account_number", "Account / ID number", "high", "TEMP_ACCOUNT")),
+    ("aadhaar", "Aadhaar-like ID", "high",
+     re.compile(_NOT_DIGIT_BEFORE + r"[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\w])"), "TEMP_ID", None),
+    ("ssn", "SSN-like ID", "high", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "TEMP_ID", None),
+    ("pan", "PAN-like ID", "high", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "TEMP_ID", None),
+    ("ifsc", "IFSC bank code", "medium", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"), "TEMP_BANK", None),
+    ("iban", "IBAN account", "high", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"), "TEMP_ACCOUNT", None),
+    ("phone", "Phone number", "high",
+     re.compile(_NOT_DIGIT_BEFORE + r"(?:\+91[ -]?|0)?[6-9]\d{4}[ -]?\d{5}(?![\w])"), "TEMP_PHONE", None),
+    ("phone", "Phone number", "high",
+     re.compile(r"(?<![\w])\+\d{1,3}(?:[ .-]?\(?\d{1,5}\)?){1,5}(?![\w])"), "TEMP_PHONE",
+     lambda raw: None if 8 <= len(_digits(raw)) <= 15 else False),
+    ("phone", "Phone number", "high",
+     re.compile(_NOT_DIGIT_BEFORE + r"\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?![\w])"), "TEMP_PHONE", None),
+    ("account_number", "Account / ID number", "high",
+     re.compile(_NOT_DIGIT_BEFORE + r"\d{9,18}(?![\w])"), "TEMP_ACCOUNT", None),
+    ("currency", "Exact currency amount", "medium", re.compile(r"(?:[$€£₹]|USD|INR|EUR|GBP|Rs\.?)\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?(?:k|K|L|Cr|lakhs?|crores?|m|M))?\b"), "TEMP_AMOUNT", None),
 ]
 
 PRIVACY_NOTE = (
@@ -526,11 +559,16 @@ def query_privacy_check(text: str) -> dict[str, Any]:
     findings: list[dict[str, Any]] = []
     sentinels: list[str] = []
     scrubbed = text
-    for rule_id, label, severity, regex, prefix, min_digits in PII_RULES:
-        def swap(m: re.Match[str]) -> str:
+    for rule in PII_RULES:
+        def swap(m: re.Match[str], rule=rule) -> str:
             raw = m.group(0)
-            if min_digits and sum(ch.isdigit() for ch in raw) < min_digits:
-                return raw
+            rule_id, label, severity, _regex, prefix, classify = rule
+            if classify is not None:
+                verdict = classify(raw)
+                if verdict is False:
+                    return raw
+                if verdict:
+                    rule_id, label, severity, prefix = verdict
             norm = raw.strip()
             tok = seen.get(norm)
             if tok is None:
@@ -540,7 +578,7 @@ def query_privacy_check(text: str) -> dict[str, Any]:
                 findings.append({"kind": rule_id, "label": label, "severity": severity, "token": tok})
             sentinels.append(tok)
             return f"\x00MBX{len(sentinels) - 1}\x00"
-        scrubbed = regex.sub(swap, scrubbed)
+        scrubbed = rule[3].sub(swap, scrubbed)
     scrubbed = re.sub(r"\x00MBX(\d+)\x00", lambda m: sentinels[int(m.group(1))], scrubbed)
 
     high = sum(1 for f in findings if f["severity"] == "high")
@@ -554,7 +592,11 @@ def query_privacy_check(text: str) -> dict[str, Any]:
             "dashboard_url": _dashboard_url(),
         }
     }
-    _record_audit("privacy_check", args, result)
+    # Metadata only: counts per kind, never the text, the matches or the scrubbed copy.
+    counts: dict[str, int] = {}
+    for f in findings:
+        counts[f["kind"]] = counts.get(f["kind"], 0) + 1
+    _record_audit("privacy_check", args, {"status": result["privacy_check"]["status"], "counts": counts})
     return result
 
 
@@ -583,14 +625,23 @@ def _widget_meta(invoking: str, invoked: str) -> dict[str, Any]:
     }
 
 
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+
+
 def widget_resource_meta() -> dict[str, Any]:
-    dashboard = _dashboard_url().split("#", 1)[0].rstrip("/")
+    dashboard = _origin(_dashboard_url())
+    # The app's own domain (where maskbox is hosted), not ChatGPT's sandbox origin.
+    domain = os.getenv("MASKBOX_APP_DOMAIN", "").strip() or dashboard
     return {
         "ui": {
             "prefersBorder": True,
+            "domain": domain,
             # No network access at all: the widget only renders tool output.
             "csp": {"connectDomains": [], "resourceDomains": []},
         },
+        "openai/widgetDomain": domain,
         "openai/widgetDescription": (
             "Shows maskbox alias cards (tokens and safe notes only), privacy-check results, "
             "and a button that opens the draft in the maskbox dashboard to unmask locally."
@@ -599,7 +650,7 @@ def widget_resource_meta() -> dict[str, Any]:
         "openai/widgetCSP": {
             "connect_domains": [],
             "resource_domains": [],
-            "redirect_domains": [dashboard],
+            "redirect_domains": [dashboard] if dashboard else [],
         },
     }
 
@@ -656,7 +707,7 @@ def build_mcp_server():
 
     @server.tool(annotations=read_only, meta=_widget_meta("Checking for personal data…", "Privacy check done"))
     def privacy_check(ctx: Context, text: str) -> dict[str, Any]:
-        """Flag personal data patterns (emails, phone numbers, IDs, account numbers, exact amounts, links) in text.
+        """Flag personal data patterns in text: emails, UPI handles, phone numbers (Indian and international), payment cards (Luhn-checked), Aadhaar, PAN, SSN, IFSC, IBAN and other account numbers, exact amounts, links.
 
         Returns the kinds found and a scrubbed copy with [[TEMP_*]] tokens; matched values are not
         echoed back. Text the user already sent here has been seen by the model, so use this before
@@ -666,13 +717,13 @@ def build_mcp_server():
         _bind_request_token(ctx)
         return query_privacy_check(text=text)
 
-    @server.tool(annotations=read_only)
+    @server.tool(annotations=read_only, meta=_widget_meta("Searching aliases…", "Search done"))
     def search_context(ctx: Context, query: str, pack: str | None = None) -> dict[str, Any]:
         """Search alias tokens, safe notes, tags and ratio labels for a keyword (e.g. "lease"). Respects pack scope."""
         _bind_request_token(ctx)
         return query_search_context(query=query, pack=pack)
 
-    @server.tool(annotations=read_only)
+    @server.tool(annotations=read_only, meta=_widget_meta("Loading packs…", "Packs ready"))
     def list_packs(ctx: Context) -> dict[str, Any]:
         """List context packs this connection may read and how many active aliases each holds."""
         _bind_request_token(ctx)
@@ -681,7 +732,8 @@ def build_mcp_server():
     @server.tool(
         annotations=ToolAnnotations(
             read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
-        )
+        ),
+        meta=_widget_meta("Queuing suggestion…", "Suggestion queued for review"),
     )
     def propose_note(ctx: Context, token: str, proposed_note: str, reason: str = "") -> dict[str, Any]:
         """Suggest a new safe note for an alias. It lands in the dashboard's Pending Review queue and changes nothing until the user approves it.
@@ -703,13 +755,8 @@ def _transport_security():
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *extra],
-        allowed_origins=[
-            "http://127.0.0.1:*",
-            "http://localhost:*",
-            "https://chatgpt.com",
-            "https://chat.openai.com",
-            *[f"https://{h}" for h in extra],
-        ],
+        # Browser origins only; ChatGPT's server-side connection needs no Origin entry.
+        allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"],
     )
 
 
