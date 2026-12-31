@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ayushagarwalhere.github.io/maskbox/sitemap.xml
