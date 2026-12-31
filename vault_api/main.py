@@ -238,6 +238,25 @@ app.add_middleware(
 )
 
 
+DASHBOARD_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    # Decrypted values only ever exist in this page, so lock it down: no third-party
+    # scripts, no framing, no referrer leaking a #draft= handoff URL.
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Health & Info
 # ---------------------------------------------------------------------------
@@ -1045,22 +1064,24 @@ def get_mcp_config() -> dict[str, Any]:
     server_script = str((BASE_DIR / "mcp_server" / "server.py").resolve())
     aliases_path = str(ALIASES_DB_PATH.resolve())
     audit_path = str(AUDIT_LOG_PATH.resolve())
+    stdio_server = {
+        "command": "python",
+        "args": [server_script],
+        "env": {
+            "MASKBOX_ALIASES_DB": aliases_path,
+            "MASKBOX_AUDIT_LOG": audit_path,
+            "MASKBOX_ACCESS_FILE": str(ACCESS_FILE_PATH.resolve()),
+            "MASKBOX_MCP_TOKEN": "PASTE_TOKEN_HERE",
+            "MASKBOX_ALLOWED_PACKS": "*",
+        },
+    }
+    # Where the streamable-http MCP server is reachable (docker-compose publishes :8001/mcp).
+    http_endpoint = os.getenv("MASKBOX_MCP_PUBLIC_URL", "http://localhost:8001/mcp")
     return {
-        "claude_desktop_config": {
-            "mcpServers": {
-                "maskbox": {
-                    "command": "python",
-                    "args": [server_script],
-                    "env": {
-                        "MASKBOX_ALIASES_DB": aliases_path,
-                        "MASKBOX_AUDIT_LOG": audit_path,
-                        "MASKBOX_ACCESS_FILE": str(ACCESS_FILE_PATH.resolve()),
-                        "MASKBOX_MCP_TOKEN": "PASTE_TOKEN_HERE",
-                        "MASKBOX_ALLOWED_PACKS": "*",
-                    },
-                }
-            }
-        }
+        "claude_desktop_config": {"mcpServers": {"maskbox": stdio_server}},
+        "cursor_config": {"mcpServers": {"maskbox": stdio_server}},
+        "http_endpoint": http_endpoint,
+        "chatgpt_docs": "docs/CHATGPT-APP.md",
     }
 
 
@@ -1076,3 +1097,13 @@ if WEB_DIR.exists():
 @app.get("/")
 def serve_index() -> FileResponse:
     return FileResponse(str(WEB_DIR / "index.html"))
+
+
+@app.get("/sw.js")
+def serve_service_worker() -> FileResponse:
+    # Served from the root so the worker's scope covers the whole dashboard.
+    return FileResponse(
+        str(WEB_DIR / "sw.js"),
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
