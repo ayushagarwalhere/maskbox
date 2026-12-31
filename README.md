@@ -158,7 +158,7 @@ Open http://localhost:8000 and click **Load Decoy / Demo Vault** to test PII lin
 To run the strictly isolated read-only MCP server with Claude Desktop / Cursor:
 
 ```bash
-pip install mcp
+pip install "mcp>=2.1"
 python mcp_server/server.py
 ```
 
@@ -167,6 +167,18 @@ Copy the generated JSON config from the dashboard's **Security & MCP** tab. To r
 ```bash
 docker compose up --build
 ```
+
+### ChatGPT app
+
+The same MCP server is a ChatGPT app (OpenAI Apps SDK) with alias cards, a privacy-check card and an **Unmask in maskbox** button that hands the draft to the dashboard in a `#fragment`:
+
+```bash
+pip install -r requirements.txt
+python mcp_server/server.py --transport streamable-http --port 8001   # http://localhost:8001/mcp
+ngrok http 8001                                                       # or: cloudflared tunnel --url http://localhost:8001
+```
+
+Restart the server with `MASKBOX_ALLOWED_HOSTS=<tunnel host>` and a pack-scoped `MASKBOX_MCP_TOKEN`, then in ChatGPT turn on **Developer mode** and create an app pointing at `https://<tunnel host>/mcp`. Full guide, auth notes and the directory submission checklist: [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md).
 
 Run the CI isolation & API tests:
 
