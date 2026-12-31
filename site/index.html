@@ -85,7 +85,7 @@
         </div>
       </div>
       <div class="pane" aria-label="What you copy">
-        <div class="pane-label"><span>What you copy</span><span>Paste &amp; Unmask · on your device</span></div>
+        <div class="pane-label"><span>What you copy</span><span>On your device</span></div>
         <div class="pane-body">
           <div class="unmask-box" data-at="4">Dear <span class="swap" data-at="5"><span class="t tok">[[LANDLORD:first]]</span><span class="r">Rajesh</span></span>, thank you for a good year at <span class="swap" data-at="5"><span class="t tok">[[HOME_ADDRESS]]</span><span class="r">Flat 4B, 12 Park Road</span></span>. Ahead of the March renewal, could we agree to cap the increase at 5%? I'm happy to sign for another twelve months. Kind regards.</div>
           <div class="demo-foot" data-at="5"><span class="fine">2 swaps · 0 leftover tokens</span><span class="copy-chip"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copied</span></div>
@@ -152,7 +152,7 @@
     </div>
     <div class="grid c3">
       <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-vault"/></svg></span><h3>Keep real values off AI servers</h3><ul>
-        <li>Encrypted vault: AES-256-GCM in the browser, keys derived from your passphrase.</li>
+        <li>Encrypted vault: AES-256-GCM in the browser, with an Argon2id key from your passphrase.</li>
         <li>Two separate databases. The AI side can only read the one without secrets.</li>
         <li>Recovery key at setup, auto-lock after idle time.</li></ul></div>
       <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-text"/></svg></span><h3>Get drafts that read naturally</h3><ul>
@@ -226,7 +226,7 @@
       <details><summary>What happens if I forget my passphrase?</summary><div><p>Use the recovery key you saved at setup. If you lose both, the vault cannot be opened by anyone, including you. That is the price of real end-to-end encryption. <a href="docs/backups-and-recovery.html">Backups &amp; recovery</a> explains how to stay safe.</p></div></details>
       <details><summary>Does it work on my phone?</summary><div><p>The dashboard is a web app you can install on your phone, and ChatGPT shows maskbox cards in its mobile app. To unmask on a phone, the dashboard must be reachable from it, for example hosted over HTTPS on your own server. With the default <code>localhost</code> setup, use Copy draft and unmask on the computer running maskbox.</p></div></details>
       <details><summary>Can the AI change my vault?</summary><div><p>No. Every tool is read-only except <code>propose_note</code>, which only adds a suggestion to your Pending Review list. Nothing changes until you approve it in the dashboard.</p></div></details>
-      <details><summary>Is the scrubber perfect?</summary><div><p>No. It finds values from your vault and common patterns such as emails, phone numbers, card numbers, Aadhaar, PAN, UPI handles, IBANs and amounts. It can miss names it doesn't know and details that identify someone without being PII. Always glance at the result.</p></div></details>
+      <details><summary>Is the scrubber perfect?</summary><div><p>No. It finds values from your vault and common patterns such as emails, phone numbers, card numbers, Aadhaar, PAN, UPI handles, Indian vehicle numbers, IBANs and amounts. It can miss names it doesn't know and details that identify someone without being PII. Always glance at the result.</p></div></details>
       <details><summary>Is a safe note really safe?</summary><div><p>Only if it doesn't single anyone out. maskbox warns when a note includes things like an exact date, a rare job title or an address, and blocks saving if a real value from your vault slipped in. A note like "prefers short, formal messages" is fine.</p></div></details>
       <details><summary>Is maskbox in the ChatGPT app directory?</summary><div><p>Not yet. Today you add it in ChatGPT's developer mode, pointing at your own server. A public listing needs per-user OAuth, which is not built yet.</p></div></details>
     </div>

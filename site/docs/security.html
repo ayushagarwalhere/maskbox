@@ -60,8 +60,8 @@
 <h2>Cryptography</h2>
 <div class="table-wrap"><table>
 <tbody>
-<tr><th scope="row">Where</th><td>In your browser, with the Web Crypto API. The server never sees your passphrase, recovery key or data key.</td></tr>
-<tr><th scope="row">Key derivation</th><td>Argon2id (PBKDF2-SHA256 with 600,000 iterations for older vaults, upgraded on unlock). A random 16-byte salt per key.</td></tr>
+<tr><th scope="row">Where</th><td>In your browser, with the Web Crypto API plus a vendored Argon2id WebAssembly build (hash-wasm 4.13.0, shipped with the app, not loaded from a CDN). The server never sees your passphrase, recovery key or data key.</td></tr>
+<tr><th scope="row">Key derivation</th><td>Argon2id with 64 MiB of memory, 3 passes and 1 lane (RFC 9106's low-memory profile), and a random 16-byte salt, for both the passphrase key and the recovery key. Vaults made before Argon2id use PBKDF2-SHA256 with 600,000 iterations; they still open, and the browser re-wraps the key with Argon2id on the first unlock. The server refuses weaker settings (Argon2id below 19 MiB or 2 passes, PBKDF2 below 100,000 iterations), and if the WebAssembly can't load, setup and unlock show an error instead of falling back.</td></tr>
 <tr><th scope="row">Key hierarchy</th><td>A random 256-bit data key (DEK) encrypts your entries. It is wrapped by a key from your passphrase and, separately, by a key from your recovery key.</td></tr>
 <tr><th scope="row">Cipher</th><td>AES-256-GCM with a fresh random 96-bit IV for every encryption.</td></tr>
 <tr><th scope="row">Binding</th><td>Each entry is encrypted with <code>[[TOKEN]]:secret</code> as additional authenticated data, rebuilt by the browser. A tampered server can't swap two aliases' ciphertexts.</td></tr>
@@ -69,7 +69,7 @@
 </tbody></table></div>
 <h2>Web hardening</h2>
 <ul>
-<li>A strict Content Security Policy (<code>script-src 'self'</code>, <code>frame-ancestors 'none'</code>), <code>Referrer-Policy: no-referrer</code> and <code>X-Frame-Options: DENY</code>.</li>
+<li>A strict Content Security Policy (<code>script-src 'self' 'wasm-unsafe-eval'</code>, the second part only so the Argon2id WebAssembly can compile; <code>frame-ancestors 'none'</code>), <code>Referrer-Policy: no-referrer</code> and <code>X-Frame-Options: DENY</code>.</li>
 <li>Every write to <code>/api/*</code> needs an <code>X-Maskbox: 1</code> header, and foreign or <code>null</code> origins are refused, so another website can't wipe your vault.</li>
 <li>No web fonts, CDNs or third-party scripts. The service worker never caches <code>/api/*</code>.</li>
 </ul>
