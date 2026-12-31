@@ -37,7 +37,7 @@ We aim to reply within 7 days and to ship a fix or a clear plan within 30.
 ## Threat model in brief
 
 maskbox is zero-knowledge about real values. They are encrypted in the browser with
-AES-256-GCM under a data key wrapped by a key derived from your passphrase, and bound
+AES-256-GCM under a data key wrapped by an Argon2id-derived key from your passphrase, and bound
 to their alias with AAD. The vault API stores only ciphertext in `vault.db`.
 
 The MCP server is the part that faces an AI model, so it is kept apart on purpose:

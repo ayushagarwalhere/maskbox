@@ -9,6 +9,11 @@ All notable changes to maskbox are listed here. The format follows
 ## [0.2.0] - 2027-01-01
 
 ### Added
+- Argon2id key derivation (64 MiB, t=3, p=1) for the passphrase and recovery-key KEKs, using
+  vendored hash-wasm 4.13.0. KDF name and params are stored with each wrapped DEK; older PBKDF2
+  vaults and backups still open and are re-wrapped under Argon2id after a successful unlock.
+- Indian vehicle registration number detection in Paste & Scrub and `privacy_check`
+  (spaced and hyphenated plates, one-digit Delhi RTOs, single-letter series, BH-series).
 - Rebuilt web dashboard: onboarding, privacy overview, Paste & Scrub, Paste & Unmask,
   audit view, setup tab, pack and proposal views, and a phone layout.
 - ChatGPT app (OpenAI Apps SDK) on the same MCP server: alias cards, a privacy-check card,
@@ -33,6 +38,7 @@ All notable changes to maskbox are listed here. The format follows
 
 ### Security
 - The vault API refuses cross-site writes.
+- The vault API refuses KDF params below the OWASP floor (tests opt out with `MASKBOX_ALLOW_TEST_KDF=1`).
 - The unlocked vault key is non-extractable.
 - AAD is rebuilt on the client, and alias names can no longer carry real values.
 - Text sent to the privacy check is kept out of the audit log; audit entries hold metadata only.

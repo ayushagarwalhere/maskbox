@@ -47,6 +47,11 @@ jobs:
           node-version: "22"
       - run: pip install -e ".[dev]"
       - run: python -m playwright install --with-deps chromium
+      # Run the Node harnesses directly too, so a missing node can't turn them into silent skips.
+      - name: Browser JS harnesses (PII patterns, Argon2id/PBKDF2 vault)
+        run: |
+          node tests/privacy_patterns.mjs
+          node tests/kdf_vault.mjs
       - run: python -m pytest -v
 
   docker:
