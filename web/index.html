@@ -2,439 +2,558 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>maskbox — Personal Alias Vault</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>maskbox — keep real names out of AI chats</title>
+  <meta name="description" content="Local-first alias vault. Your AI gets [[ALIASES]] and safe notes; real names, numbers and addresses stay encrypted in your browser." />
   <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#10b981" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
+  <meta name="theme-color" content="#0f766e" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- ======================== LOCK / SETUP GATE ======================== -->
-  <div id="gate-view" class="gate-shell">
+  <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></symbol>
+    <symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 12h1.5"/></symbol>
+    <symbol id="i-scrub" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M15 15l5 5M20 15l-5 5"/></symbol>
+    <symbol id="i-unmask" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.9M6.1 6.1C3.6 7.8 2 12 2 12s3.6 7 10 7c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v4M12 17.5v.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-panic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- ======================= GATE: onboarding + unlock ======================= -->
+  <div id="gate" class="gate">
     <div class="gate-card">
-      <div class="brand-mark">
-        <span class="brand-icon">[[]]</span>
-        <span>maskbox</span>
-      </div>
-      <p class="gate-tagline">
-        Your AI remembers <em>who</em> is who — without ever learning <em>who they actually are</em>.
-        Real values are encrypted in your browser before touching <code>vault.db</code>.
-      </p>
-      <div class="boundary-pills">
-        <span class="pill secret">🔒 vault.db: Ciphertext only</span>
-        <span class="pill safe">🛡️ aliases.db: AI-safe (:ro to MCP)</span>
-      </div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">[[ ]]</span><span>maskbox</span></div>
+      <div id="gate-error" class="banner danger" role="alert" hidden></div>
+      <div id="gate-draft-note" class="banner info" hidden>A draft is waiting in the link you opened. Unlock to unmask it — it never left this browser.</div>
 
-      <div id="gate-error" class="error-banner hidden"></div>
+      <section class="step" data-step="welcome" aria-labelledby="welcome-title">
+        <h1 id="welcome-title" class="display">Let your AI know <em>who</em> is who, without telling it <em>who they are</em>.</h1>
+        <p class="lede">Keep real names, numbers and addresses here, encrypted in this browser. Your AI only gets stand-ins like <code class="tok">[[LANDLORD]]</code> and a short note on tone and context.</p>
+        <ol class="how">
+          <li><span class="how-n">1</span><div><strong>Save it here</strong><span><code class="tok">[[LANDLORD]]</code> → Rajesh Verma, stored as ciphertext.</span></div></li>
+          <li><span class="how-n">2</span><div><strong>Chat with the alias</strong><span>"Draft a polite renewal note to <code class="tok">[[LANDLORD]]</code>."</span></div></li>
+          <li><span class="how-n">3</span><div><strong>Unmask locally</strong><span>Paste the reply here. Names come back in your browser only.</span></div></li>
+        </ol>
+        <div class="row gap wrap">
+          <button type="button" class="btn primary lg" data-goto="honest">Set up my vault</button>
+          <button type="button" class="btn lg" data-action="demo">Try the demo vault</button>
+        </div>
+        <p class="fine">The demo is full of made-up people, so it's safe to poke at.</p>
+      </section>
 
-      <!-- Setup form (first run) -->
-      <form id="setup-form" class="hidden">
-        <div class="field">
-          <label for="setup-pass">Create master passphrase</label>
-          <input id="setup-pass" type="password" placeholder="At least 8 characters" minlength="8" required />
+      <section class="step" data-step="honest" hidden aria-labelledby="honest-title">
+        <p class="eyebrow">Before you start</p>
+        <h1 id="honest-title" class="display sm">What maskbox can and can't do</h1>
+        <div class="two-up">
+          <div class="box ok">
+            <h2><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>It protects</h2>
+            <ul>
+              <li>Real values you enter <strong>here</strong>. They're encrypted before they leave this page.</li>
+              <li>Your vault from the AI side. The MCP server has no way to open <code>vault.db</code>.</li>
+              <li>Your vault from edits. AI tools are read-only; suggestions wait for your approval.</li>
+            </ul>
+          </div>
+          <div class="box warn">
+            <h2><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>It can't</h2>
+            <ul>
+              <li>Take back what you already typed into a chat. <strong>Once it's in ChatGPT or Claude, the model saw it.</strong></li>
+              <li>Hide a story that's one of a kind. "The only female surgeon in our town" names someone without a name.</li>
+              <li>Catch everything. Scrubbing is pattern-based, so glance before you send.</li>
+              <li>Reset a forgotten passphrase. No server holds a copy of your key.</li>
+            </ul>
+          </div>
         </div>
-        <div class="field">
-          <label for="setup-pass-confirm">Confirm passphrase</label>
-          <input id="setup-pass-confirm" type="password" placeholder="Repeat passphrase" minlength="8" required />
+        <div class="row gap wrap">
+          <button type="button" class="btn lg" data-goto="welcome">Back</button>
+          <button type="button" class="btn primary lg" data-goto="passphrase">Got it, continue</button>
         </div>
-        <button id="setup-submit-btn" type="submit" class="btn primary block">Create Encrypted Vault</button>
-        <p class="inline-note">
-          Uses PBKDF2-SHA256 (600,000 iterations) + random 256-bit DEK wrapped with AES-256-GCM.
-          You will receive an offline Recovery Key right after setup.
-        </p>
-      </form>
+      </section>
 
-      <!-- Unlock form -->
-      <form id="unlock-form" class="hidden">
-        <div class="field">
-          <label for="unlock-pass">Master passphrase <span id="demo-badge" class="pill accent hidden">Demo vault</span></label>
-          <input id="unlock-pass" type="password" placeholder="Enter passphrase to unlock locally" required />
-        </div>
-        <button id="unlock-submit-btn" type="submit" class="btn primary block">Unlock Vault</button>
-        <div style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center;">
-          <button id="toggle-recovery-btn" type="button" class="btn sm">Use Recovery Key</button>
-          <button id="fill-demo-pass-btn" type="button" class="btn sm hidden">Fill Demo Passphrase</button>
-        </div>
-      </form>
+      <section class="step" data-step="passphrase" hidden aria-labelledby="pass-title">
+        <p class="eyebrow">Step 1 of 2</p>
+        <h1 id="pass-title" class="display sm">Choose a passphrase</h1>
+        <p class="lede sm">It unlocks the vault on this device. Four or more random words are strong and easier to remember than symbols.</p>
+        <form id="setup-form" novalidate>
+          <div class="field">
+            <label for="setup-pass">Passphrase</label>
+            <input id="setup-pass" type="password" autocomplete="new-password" minlength="8" required aria-describedby="pass-strength-label" />
+            <div class="meter" aria-hidden="true"><span id="pass-strength-bar"></span></div>
+            <p id="pass-strength-label" class="hint">At least 8 characters.</p>
+          </div>
+          <div class="field">
+            <label for="setup-pass-confirm">Type it again</label>
+            <input id="setup-pass-confirm" type="password" autocomplete="new-password" minlength="8" required />
+          </div>
+          <div class="row gap wrap">
+            <button type="button" class="btn lg" data-goto="honest">Back</button>
+            <button id="setup-submit-btn" type="submit" class="btn primary lg">Create encrypted vault</button>
+          </div>
+          <p class="fine">PBKDF2-SHA256 with 600,000 rounds wraps a random AES-256 key. Takes a second or two.</p>
+        </form>
+      </section>
 
-      <!-- Recovery unlock form -->
-      <form id="recovery-form" class="hidden">
-        <div class="field">
-          <label for="recovery-input">Offline Recovery Key</label>
-          <input id="recovery-input" type="text" class="mono" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required />
+      <section class="step" data-step="recovery" hidden aria-labelledby="rec-title">
+        <p class="eyebrow">Step 2 of 2</p>
+        <h1 id="rec-title" class="display sm">Save your recovery key</h1>
+        <p class="lede sm">If you forget your passphrase, this key is the only way back in. Keep it offline: on paper or in a password manager.</p>
+        <div id="recovery-key-display" class="recovery-key" aria-label="Recovery key"></div>
+        <div class="row gap wrap">
+          <button type="button" class="btn" data-action="copy-recovery"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+          <button type="button" class="btn" data-action="download-recovery">Download .txt</button>
+          <button type="button" class="btn" data-action="print-recovery">Print recovery kit</button>
         </div>
-        <button type="submit" class="btn secret-btn block">Unlock with Recovery Key</button>
-        <button id="back-to-pass-btn" type="button" class="btn sm" style="margin-top: 10px;">Back to Passphrase</button>
-      </form>
+        <label class="check"><input id="recovery-ack" type="checkbox" /><span>I've stored it somewhere I can find it.</span></label>
+        <button id="recovery-done-btn" type="button" class="btn primary lg block" disabled>Open my vault</button>
+      </section>
 
-      <div class="gate-divider">or try it instantly</div>
-      <button id="load-demo-btn" type="button" class="btn block">Load Decoy / Demo Vault (Rajesh, Elena, Offer B)</button>
-      <p class="inline-note">
-        Demo mode creates a fictional vault so you can test PII linting, Paste &amp; Scrub,
-        Paste &amp; Unmask, Ratio Mode, and the MCP Audit Log without entering real data.
-      </p>
+      <section class="step" data-step="unlock" hidden aria-labelledby="unlock-title">
+        <h1 id="unlock-title" class="display sm">Unlock your vault</h1>
+        <p class="lede sm">Your key is derived here and held in memory only. Locking or closing the tab forgets it.</p>
+        <form id="unlock-form">
+          <div class="field">
+            <label for="unlock-pass">Passphrase <span id="demo-badge" class="chip accent" hidden>Demo vault</span></label>
+            <input id="unlock-pass" type="password" autocomplete="current-password" required />
+          </div>
+          <button id="unlock-submit-btn" type="submit" class="btn primary lg block">Unlock</button>
+        </form>
+        <div class="row between wrap gap">
+          <button type="button" class="btn ghost sm" data-goto="recover">Use recovery key</button>
+          <button id="fill-demo-pass-btn" type="button" class="btn ghost sm" hidden>Fill demo passphrase</button>
+        </div>
+      </section>
+
+      <section class="step" data-step="recover" hidden aria-labelledby="recover-title">
+        <h1 id="recover-title" class="display sm">Unlock with your recovery key</h1>
+        <form id="recovery-form">
+          <div class="field">
+            <label for="recovery-input">Recovery key</label>
+            <input id="recovery-input" type="text" class="mono" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required />
+          </div>
+          <button type="submit" class="btn primary lg block">Unlock</button>
+        </form>
+        <button type="button" class="btn ghost sm" data-goto="unlock">Back to passphrase</button>
+      </section>
+
+      <ol class="dots" aria-hidden="true"><li data-dot="welcome"></li><li data-dot="honest"></li><li data-dot="passphrase"></li><li data-dot="recovery"></li></ol>
     </div>
   </div>
 
-  <!-- ======================== MAIN APP SHELL ======================== -->
-  <div id="app-view" class="app-shell hidden">
-    <header class="topbar">
-      <div class="topbar-left">
-        <div class="brand-mark">
-          <span class="brand-icon">[[]]</span>
-          <span>maskbox</span>
-        </div>
-        <span id="app-demo-pill" class="pill accent hidden">Demo Vault</span>
-        <span class="pill safe" id="isolation-pill">2-DB Hard Isolation</span>
+  <!-- ======================= APP ======================= -->
+  <div id="app" class="app" hidden>
+    <nav class="nav" aria-label="Main">
+      <div class="brand nav-brand"><span class="brand-mark" aria-hidden="true">[[ ]]</span><span>maskbox</span></div>
+      <button class="nav-btn" data-view="overview"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Privacy</span></button>
+      <button class="nav-btn" data-view="vault"><svg class="i" aria-hidden="true"><use href="#i-vault"/></svg><span>Vault</span></button>
+      <button class="nav-btn" data-view="scrub"><svg class="i" aria-hidden="true"><use href="#i-scrub"/></svg><span>Scrub</span></button>
+      <button class="nav-btn" data-view="unmask"><svg class="i" aria-hidden="true"><use href="#i-unmask"/></svg><span>Unmask</span></button>
+      <button class="nav-btn" data-view="audit"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg><span class="long">What the AI saw</span><span class="short">AI saw</span></button>
+      <button class="nav-btn" data-view="security"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg><span class="long">Security &amp; MCP</span><span class="short">Setup</span></button>
+      <div class="nav-foot">
+        <p><span class="dot ok" aria-hidden="true"></span>Two separate databases</p>
+        <p class="fine">The MCP server reads <code>aliases.db</code> only, read-only.</p>
       </div>
-      <div class="topbar-right">
-        <button id="toggle-blur-btn" class="btn sm" title="Blur or reveal real values for safe screen sharing">
-          👁️ Hide Secrets
-        </button>
-        <button id="lock-btn" class="btn sm">🔒 Lock</button>
-        <button id="panic-btn" class="btn sm danger" title="Immediately revoke all MCP access tokens">
-          🚨 Panic Revoke
-        </button>
-      </div>
-    </header>
-
-    <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="vault">🗂️ Alias Vault</button>
-      <button class="tab-btn" data-tab="scrub">🧹 Paste &amp; Scrub</button>
-      <button class="tab-btn" data-tab="unmask">✨ Paste &amp; Unmask</button>
-      <button class="tab-btn" data-tab="audit">👀 What the AI Saw</button>
-      <button class="tab-btn" data-tab="security">⚙️ Security &amp; MCP</button>
     </nav>
 
-    <!-- -------- TAB: ALIAS VAULT -------- -->
-    <section id="tab-vault" class="tab-panel">
-      <div class="section-header">
-        <div>
-          <h2>Persistent Alias Vault</h2>
-          <p>Amber left side stays encrypted in <code>vault.db</code>. Emerald right side is the only metadata exposed read-only to MCP.</p>
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="view-title">Privacy</h1>
+          <span id="demo-pill" class="chip accent" hidden title="Decoy vault: fictional data for demos and screenshots">Decoy</span>
+          <span id="mcp-lock-pill" class="chip danger" hidden>MCP locked</span>
         </div>
-        <button id="new-alias-btn" class="btn primary">+ Add Alias</button>
-      </div>
+        <div class="topbar-actions">
+          <button id="blur-btn" class="btn icon-btn" aria-pressed="false" title="Hide real values while screen sharing"><svg class="i" aria-hidden="true"><use href="#i-eye-off"/></svg><span class="lbl">Hide values</span></button>
+          <button id="theme-btn" class="btn icon-btn" title="Switch light or dark" aria-label="Switch light or dark"><svg class="i" aria-hidden="true"><use id="theme-icon" href="#i-moon"/></svg></button>
+          <button id="lock-btn" class="btn icon-btn" title="Lock (clears keys from memory)"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span class="lbl">Lock</span></button>
+          <button class="btn icon-btn danger" data-action="panic" title="Revoke every MCP token now"><svg class="i" aria-hidden="true"><use href="#i-panic"/></svg><span class="lbl">Panic lock</span></button>
+        </div>
+      </header>
 
-      <div class="stat-row">
-        <div class="stat-card">
-          <div class="stat-label">Active Aliases</div>
-          <div class="stat-val" id="stat-aliases">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Context Packs</div>
-          <div class="stat-val" id="stat-packs">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">TTL Burner Contexts</div>
-          <div class="stat-val" id="stat-ttl">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">Pending Proposals</div>
-          <div class="stat-val" id="stat-proposed">0</div>
-        </div>
-      </div>
+      <main id="main" tabindex="-1">
+        <!-- ---------- PRIVACY ---------- -->
+        <section id="view-overview" class="view" aria-labelledby="view-title">
+          <div class="grid-overview">
+            <article class="card score-card">
+              <div class="score-head">
+                <div>
+                  <p class="eyebrow">What your AI can piece together</p>
+                  <p id="score-level" class="score-level">—</p>
+                  <p id="score-summary" class="muted"></p>
+                </div>
+                <div class="gauge" role="img" id="gauge" aria-label="Exposure score">
+                  <svg viewBox="0 0 120 68" aria-hidden="true"><path class="gauge-track" d="M10 62a50 50 0 0 1 100 0" pathLength="100"/><path id="gauge-fill" class="gauge-fill" d="M10 62a50 50 0 0 1 100 0" pathLength="100" stroke-dasharray="0 100"/></svg>
+                  <span class="gauge-num"><span id="score-num">0</span><small>/100</small></span>
+                </div>
+              </div>
+              <details class="explain">
+                <summary>How this score works</summary>
+                <p>maskbox looks only at what an AI can read: safe notes, ratio labels, tags, token scopes and the MCP log. It flags details that could point to a real person — exact amounts, dates, ages, addresses, titles, health terms, and real values that slipped into a note. It runs in your browser and it's a rule of thumb, not a guarantee. Lower is better.</p>
+              </details>
+              <h2 class="h3">Worth a look</h2>
+              <ul id="findings" class="findings"></ul>
+            </article>
 
-      <div class="toolbar">
-        <input id="vault-search" type="text" placeholder="Search token, note, or tag…" />
-        <div id="pack-pills" class="pack-pills"></div>
-      </div>
+            <div class="stack">
+              <article class="card">
+                <h2 class="h3">Quick actions</h2>
+                <div class="quick">
+                  <button class="quick-btn" data-goto-view="scrub"><svg class="i" aria-hidden="true"><use href="#i-scrub"/></svg><span><strong>Scrub before sending</strong><small>Paste an email or thread</small></span></button>
+                  <button class="quick-btn" data-goto-view="unmask"><svg class="i" aria-hidden="true"><use href="#i-unmask"/></svg><span><strong>Unmask a reply</strong><small>Swap aliases back locally</small></span></button>
+                  <button class="quick-btn" data-action="new-alias"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span><strong>Add a person or place</strong><small>Encrypted in this browser</small></span></button>
+                </div>
+              </article>
 
-      <div id="alias-list" class="alias-grid"></div>
-    </section>
+              <article class="card">
+                <div class="row between"><h2 class="h3">AI lookups, last 24 hours</h2><button class="btn ghost sm" data-goto-view="audit">Open log</button></div>
+                <dl class="stats">
+                  <div><dt>Lookups</dt><dd id="act-calls">0</dd></div>
+                  <div><dt>Aliases shown</dt><dd id="act-aliases">0</dd></div>
+                  <div><dt>Real values sent</dt><dd id="act-leaks">0</dd></div>
+                </dl>
+                <p id="act-note" class="fine"></p>
+              </article>
 
-    <!-- -------- TAB: PASTE & SCRUB -------- -->
-    <section id="tab-scrub" class="tab-panel hidden">
-      <div class="section-header">
-        <div>
-          <h2>Paste &amp; Scrub (Input Shield)</h2>
-          <p>Sanitize raw emails, leases, or chats locally before pasting into ChatGPT or Claude.</p>
-        </div>
-        <button id="scrub-sample-btn" class="btn sm">Load Sample Email</button>
-      </div>
-
-      <div class="split-grid">
-        <div class="panel">
-          <h3>Raw Text (Stays in Browser)</h3>
-          <p class="panel-sub">Detects known vault names/contacts + emails, phones, URLs, IDs &amp; currency amounts.</p>
-          <textarea id="scrub-input" style="min-height: 240px;" placeholder="Paste an email, lease, or chat thread before sending it to AI…"></textarea>
-          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-            <label style="font-size: 12.5px; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
-              <input id="scrub-regex-toggle" type="checkbox" checked />
-              Also scrub unknown PII with <code>[[TEMP_*]]</code> tokens
-            </label>
-            <button id="run-scrub-btn" class="btn primary">Scrub Text</button>
-          </div>
-        </div>
-
-        <div class="panel">
-          <h3>AI-Safe Scrubbed Prompt</h3>
-          <p class="panel-sub" id="scrub-summary">Paste text on the left to preview replacements.</p>
-          <textarea id="scrub-output" style="min-height: 240px;" class="mono" readonly placeholder="Scrubbed prompt will appear here…"></textarea>
-          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
-            <button id="copy-scrub-btn" class="btn primary">Copy Scrubbed Prompt</button>
-            <button id="use-temp-unmask-btn" class="btn">Keep Temp Map for Unmask</button>
-          </div>
-          <div id="scrub-replacements" class="lint-box" style="margin-top: 12px;"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- -------- TAB: PASTE & UNMASK -------- -->
-    <section id="tab-unmask" class="tab-panel hidden">
-      <div class="section-header">
-        <div>
-          <h2>Paste &amp; Unmask (Output Shield)</h2>
-          <p>Paste the AI's draft (or open with <code>#draft=...</code> URL fragment, never sent to the server). Every swap happens locally.</p>
-        </div>
-        <button id="unmask-sample-btn" class="btn sm">Load Sample AI Draft</button>
-      </div>
-
-      <div class="split-grid">
-        <div class="panel">
-          <h3>AI Draft with <code>[[TOKENS]]</code></h3>
-          <p class="panel-sub">Handles spaces, case changes, smart quotes, possessives, and variants like <code>[[LANDLORD:first]]</code>.</p>
-          <textarea id="unmask-input" style="min-height: 240px;" placeholder="Paste the AI response containing [[LANDLORD]], [[MANAGER:first]], etc.…"></textarea>
-          <div style="margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <label for="unmask-pack-guard" style="font-size: 12px; color: var(--text-muted);">Scope guard:</label>
-              <select id="unmask-pack-guard" style="width: auto; padding: 6px 10px; font-size: 12px;">
-                <option value="all">Allow all packs</option>
-              </select>
+              <article class="card" id="proposals-card" hidden>
+                <h2 class="h3">Suggestions from your AI</h2>
+                <p class="fine">An assistant proposed these note changes. Nothing changes until you approve.</p>
+                <ul id="proposed-list" class="plain-list"></ul>
+              </article>
             </div>
-            <button id="copy-unmask-btn" class="btn primary">Unmask &amp; Copy</button>
+
+            <article class="card tips-card">
+              <h2 class="h3">Using AI privately: the short version</h2>
+              <ul class="tips">
+                <li><strong>Chats go to the provider.</strong> Depending on your settings they may be stored and used to train models. Check the data controls in ChatGPT, Claude or Gemini once.</li>
+                <li><strong>Turning off memory isn't un-sending.</strong> It limits what's kept later. The model still processed what you typed.</li>
+                <li><strong>No name doesn't mean anonymous.</strong> One study found ZIP code, birth date and sex alone single out most people in the US. Use fewer specifics.</li>
+                <li><strong>Ranges beat exact figures.</strong> "+18% over my current pay" gives the AI what it needs. Your exact salary doesn't add much.</li>
+                <li><strong>Shared chat links are copies.</strong> Anyone with the link can read the whole thread. Scrub before you share.</li>
+                <li><strong>Tools can be steered.</strong> A web page or file can carry hidden instructions for the AI. maskbox's tools are read-only, so they can't change your vault.</li>
+              </ul>
+            </article>
           </div>
-        </div>
+        </section>
 
-        <div class="panel">
-          <h3>Local Diff Preview</h3>
-          <p class="panel-sub" id="unmask-summary">Green = unmasked locally. Amber = cross-scope warning. Red = leftover unmatched token.</p>
-          <div id="unmask-preview" class="diff-preview"></div>
-          <div id="unmask-warnings" class="lint-box"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- -------- TAB: AUDIT LOG -------- -->
-    <section id="tab-audit" class="tab-panel hidden">
-      <div class="section-header">
-        <div>
-          <h2>"What the AI Saw" Audit Log</h2>
-          <p>Exact JSON payloads returned by the isolated read-only MCP server — zero real values, ever.</p>
-        </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button id="refresh-audit-btn" class="btn sm">Refresh</button>
-          <button id="clear-audit-btn" class="btn sm danger">Clear Log</button>
-        </div>
-      </div>
-
-      <div class="panel" style="margin-bottom: 16px;">
-        <h3>Simulate Read-Only MCP Tool Call</h3>
-        <p class="panel-sub">Test the exact JSON response an AI client receives from <code>aliases.db</code>.</p>
-        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-          <select id="preview-tool" style="width: auto;">
-            <option value="list_aliases">list_aliases</option>
-            <option value="get_alias">get_alias</option>
-            <option value="search_context">search_context</option>
-            <option value="list_packs">list_packs</option>
-          </select>
-          <input id="preview-arg" type="text" placeholder="Optional pack, token, or query…" style="max-width: 260px;" />
-          <button id="run-preview-btn" class="btn primary">Run Safe Preview</button>
-        </div>
-      </div>
-
-      <div id="audit-list" class="audit-list"></div>
-    </section>
-
-    <!-- -------- TAB: SECURITY & MCP -------- -->
-    <section id="tab-security" class="tab-panel hidden">
-      <div class="section-header">
-        <div>
-          <h2>Security, Backups &amp; MCP Setup</h2>
-          <p>Manage hard isolation settings, MCP client config, tokens, passphrase rotation, and encrypted backups.</p>
-        </div>
-      </div>
-
-      <div class="split-grid">
-        <div class="panel">
-          <h3>Connect MCP Client (Claude Desktop / Cursor)</h3>
-          <p class="panel-sub">This launches <code>mcp_server/server.py</code> with read-only access to <code>aliases.db</code> only. Paste the issued token into <code>MASKBOX_MCP_TOKEN</code>. Panic Revoke is checked on every tool call.</p>
-          <pre id="mcp-config-pre" class="audit-pre"></pre>
-          <div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">
-            <button id="copy-mcp-config-btn" class="btn primary sm">Copy Config JSON</button>
-          </div>
-
-          <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
-
-          <h3>MCP Access Tokens</h3>
-          <p class="panel-sub">Issue pack-scoped tokens or trigger Panic Revoke above to revoke all instantly.</p>
-          <form id="create-token-form" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
-            <input id="token-label" type="text" placeholder="Label (e.g. Work Laptop)" style="flex: 1; min-width: 140px;" required />
-            <input id="token-packs" type="text" placeholder="Packs (e.g. work or *)" value="*" style="width: 140px;" />
-            <button type="submit" class="btn sm primary">Issue</button>
-          </form>
-          <div id="new-token-banner" class="lint-item ok hidden" style="margin-bottom: 10px; word-break: break-all;"></div>
-          <div id="tokens-list" class="lint-box"></div>
-        </div>
-
-        <div class="panel">
-          <h3>Encrypted Backup &amp; Passphrase</h3>
-          <p class="panel-sub">Export a portable <code>.maskbox</code> file containing only ciphertext and safe metadata.</p>
-          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;">
-            <button id="export-backup-btn" class="btn primary sm">Export .maskbox Backup</button>
-            <label class="btn sm" style="cursor: pointer;">
-              Import .maskbox
-              <input id="import-backup-input" type="file" accept=".maskbox,.json" class="hidden" />
-            </label>
-          </div>
-
-          <h3>Rotate Passphrase (Rewraps DEK Only)</h3>
-          <p class="panel-sub">Updates the KEK-wrapped DEK without re-encrypting every alias row.</p>
-          <form id="rotate-pass-form" style="display: flex; flex-direction: column; gap: 8px;">
-            <input id="new-pass-input" type="password" placeholder="New master passphrase (min 8 chars)" minlength="8" required />
-            <button type="submit" class="btn secret-btn sm" style="align-self: flex-start;">Rotate Passphrase</button>
-          </form>
-
-          <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
-
-          <h3>Pending AI-Proposed Notes</h3>
-          <p class="panel-sub">Optional review queue so AI can suggest context updates without write access to your vault.</p>
-          <div id="proposed-list" class="lint-box"></div>
-
-          <hr style="border: none; border-top: 1px solid var(--border); margin: 18px 0;" />
-
-          <h3>Danger Zone</h3>
-          <button id="reset-vault-btn" class="btn danger sm">Reset &amp; Wipe Both Local Databases</button>
-        </div>
-      </div>
-    </section>
-  </div>
-
-  <!-- ======================== ADD / EDIT ALIAS MODAL ======================== -->
-  <div id="alias-modal" class="modal-backdrop hidden">
-    <div class="modal">
-      <div class="modal-header">
-        <h3 id="alias-modal-title">Add Alias</h3>
-        <button id="close-alias-modal-btn" class="btn sm" type="button">Close</button>
-      </div>
-      <form id="alias-form">
-        <div class="two-col">
-          <div class="field">
-            <label for="f-token">Alias Handle</label>
-            <input id="f-token" type="text" class="mono" placeholder="LANDLORD" required />
-          </div>
-          <div class="field">
-            <label for="f-pack">Context Pack</label>
-            <input id="f-pack" type="text" placeholder="housing, work, family, job-hunt…" value="general" required />
-          </div>
-        </div>
-
-        <div class="sub-box secret">
-          <div class="pane-label secret"><span>🔒 Browser-Encrypted Secret (vault.db only)</span><span>AES-256-GCM + AAD</span></div>
-          <div class="two-col">
-            <div class="field">
-              <label for="f-full">Full Real Value / Name</label>
-              <input id="f-full" type="text" placeholder="e.g. Rajesh Verma" required />
+        <!-- ---------- VAULT ---------- -->
+        <section id="view-vault" class="view" hidden>
+          <div class="toolbar">
+            <div class="search">
+              <label for="vault-search" class="sr-only">Search aliases</label>
+              <input id="vault-search" type="search" placeholder="Search aliases, notes, tags" autocomplete="off" />
+              <kbd aria-hidden="true">/</kbd>
             </div>
-            <div class="field">
-              <label for="f-first">First / Short Variant <span class="mono">:first</span></label>
-              <input id="f-first" type="text" placeholder="e.g. Rajesh" />
+            <button class="btn primary" data-action="new-alias"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add alias</button>
+          </div>
+          <div id="pack-filter" class="chips" role="group" aria-label="Filter by pack"></div>
+          <p id="vault-count" class="fine" aria-live="polite"></p>
+          <div id="alias-list" class="alias-grid"></div>
+        </section>
+
+        <!-- ---------- SCRUB ---------- -->
+        <section id="view-scrub" class="view" hidden>
+          <p class="view-lede">Paste anything you're about to send to an AI. People in your vault and common personal details become aliases right here, before anything leaves your device.</p>
+          <div class="split">
+            <div class="card pane">
+              <div class="pane-head">
+                <h2 class="h3"><label for="scrub-input">Your text</label></h2>
+                <div class="row gap">
+                  <button class="btn ghost sm" data-action="scrub-sample">Sample</button>
+                  <button class="btn ghost sm" data-action="scrub-clear">Clear</button>
+                </div>
+              </div>
+              <textarea id="scrub-input" rows="12" placeholder="Paste an email, lease clause or chat thread…" spellcheck="false"></textarea>
+              <div class="pane-foot">
+                <label class="check sm"><input id="scrub-regex-toggle" type="checkbox" checked /><span>Also replace emails, phones, IDs and amounts</span></label>
+                <button class="btn primary" data-action="scrub-paste"><svg class="i" aria-hidden="true"><use href="#i-paste"/></svg>Paste, scrub &amp; copy</button>
+              </div>
             </div>
-            <div class="field">
-              <label for="f-phone">Phone Variant <span class="mono">:phone</span></label>
-              <input id="f-phone" type="text" placeholder="Optional" />
-            </div>
-            <div class="field">
-              <label for="f-email">Email Variant <span class="mono">:email</span></label>
-              <input id="f-email" type="text" placeholder="Optional" />
+            <div class="card pane">
+              <div class="pane-head">
+                <h2 class="h3">What the AI will see</h2>
+                <button id="copy-scrub-btn" class="btn primary sm" disabled><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+              </div>
+              <div id="scrub-preview" class="preview mono" tabindex="0" aria-label="Scrubbed text"><span class="placeholder">The scrubbed version appears here as you type.</span></div>
+              <p id="scrub-summary" class="fine" aria-live="polite"></p>
+              <ul id="scrub-notes" class="notes"></ul>
             </div>
           </div>
-          <div class="field" style="margin-bottom: 0;">
-            <label for="f-extra">Private Note (Never exposed to AI)</label>
-            <input id="f-extra" type="text" placeholder="Address, exact salary, policy number…" />
-          </div>
-        </div>
+        </section>
 
-        <div class="sub-box safe">
-          <div class="pane-label safe"><span>🛡️ AI-Safe Context (aliases.db — Read-Only MCP)</span><span>Live PII Linted</span></div>
-          <div class="two-col">
-            <div class="field">
-              <label for="f-style">Tone / Style</label>
-              <select id="f-style">
-                <option value="neutral">neutral</option>
-                <option value="formal">formal</option>
-                <option value="casual">casual</option>
-                <option value="concise">concise</option>
-                <option value="warm">warm</option>
-                <option value="firm">firm</option>
-              </select>
+        <!-- ---------- UNMASK ---------- -->
+        <section id="view-unmask" class="view" hidden>
+          <p class="view-lede">Paste the AI's reply. Aliases turn back into real values in this browser only. You'll see every swap, anything left over, and anything from the wrong pack.</p>
+          <div class="split">
+            <div class="card pane">
+              <div class="pane-head">
+                <h2 class="h3"><label for="unmask-input">AI reply</label></h2>
+                <div class="row gap">
+                  <button class="btn ghost sm" data-action="unmask-sample">Sample</button>
+                  <button class="btn ghost sm" data-action="unmask-clear">Clear</button>
+                </div>
+              </div>
+              <textarea id="unmask-input" rows="12" placeholder="Hi [[LANDLORD:first]], thanks for…" spellcheck="false"></textarea>
+              <div class="pane-foot">
+                <div class="field inline">
+                  <label for="unmask-pack-guard">Message is for</label>
+                  <select id="unmask-pack-guard"><option value="all">any pack</option></select>
+                </div>
+                <button class="btn primary" data-action="unmask-paste"><svg class="i" aria-hidden="true"><use href="#i-paste"/></svg>Paste &amp; unmask</button>
+              </div>
             </div>
-            <div class="field">
-              <label for="f-pronouns">Pronouns (optional)</label>
-              <input id="f-pronouns" type="text" placeholder="he/him, she/her, they/them" />
-            </div>
-          </div>
-
-          <div class="field">
-            <label for="f-safe-note">Safe Context Note</label>
-            <textarea id="f-safe-note" style="min-height: 78px;" placeholder="e.g. Prefers short formal messages; lease renewal in March."></textarea>
-            <div id="safe-note-lint" class="lint-box"></div>
-          </div>
-
-          <div class="field">
-            <label for="f-ratio">Safe Ratio / Band Label (Numeric Abstraction Mode)</label>
-            <input id="f-ratio" type="text" class="mono" placeholder="e.g. OFFER_B_DELTA: +18% vs baseline" />
-            <div class="ratio-calc">
-              <input id="rc-base" type="number" step="any" placeholder="Baseline (private)" />
-              <input id="rc-cand" type="number" step="any" placeholder="Candidate (private)" />
-              <button id="rc-compute-btn" type="button" class="btn sm">Compute %</button>
+            <div class="card pane">
+              <div class="pane-head">
+                <h2 class="h3">Ready to send</h2>
+                <button id="copy-unmask-btn" class="btn primary sm" disabled><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+              </div>
+              <div id="unmask-preview" class="preview" tabindex="0" aria-label="Unmasked text"><span class="placeholder">The unmasked message appears here.</span></div>
+              <p id="unmask-summary" class="fine" aria-live="polite"></p>
+              <ul id="unmask-notes" class="notes"></ul>
+              <details class="explain">
+                <summary>Open drafts straight from a link</summary>
+                <p>A link to this dashboard ending in <code>#draft=</code> plus URL-encoded text opens here pre-filled. Browsers never send the part after <code>#</code> to a server, and maskbox clears it from the address bar once read.</p>
+              </details>
             </div>
           </div>
+        </section>
 
-          <div class="two-col">
-            <div class="field" style="margin-bottom: 0;">
-              <label for="f-tags">Tags (comma-separated)</label>
-              <input id="f-tags" type="text" placeholder="lease, rent" />
-            </div>
-            <div class="field" style="margin-bottom: 0;">
-              <label for="f-ttl">Burner Context TTL (Auto-Destruct)</label>
-              <select id="f-ttl">
-                <option value="">Permanent</option>
-                <option value="preserve">Keep current expiry</option>
-                <option value="24">24 hours</option>
-                <option value="168">7 days</option>
-                <option value="720">30 days</option>
-              </select>
+        <!-- ---------- AUDIT ---------- -->
+        <section id="view-audit" class="view" hidden>
+          <p class="view-lede">Every answer the MCP server gave an AI, exactly as sent. maskbox checks each one against your decrypted vault so you can see for yourself that no real value went out.</p>
+          <div class="card audit-summary">
+            <div id="audit-verdict" class="verdict"></div>
+            <div class="row gap wrap">
+              <label class="check sm"><input id="audit-live" type="checkbox" checked /><span>Live</span></label>
+              <label for="audit-filter" class="sr-only">Show</label>
+              <select id="audit-filter"><option value="all">All requests</option><option value="mcp">From AI apps</option><option value="preview">Your previews</option></select>
+              <button class="btn sm danger-ghost" data-action="clear-audit">Clear log</button>
             </div>
           </div>
-        </div>
+          <details class="card simulate">
+            <summary><strong>Try a lookup yourself</strong> <span class="muted">— the same read-only query an AI would run</span></summary>
+            <form id="preview-form" class="row gap wrap end">
+              <div class="field inline">
+                <label for="preview-tool">Tool</label>
+                <select id="preview-tool">
+                  <option value="get_alias">get_alias</option>
+                  <option value="list_aliases">list_aliases</option>
+                  <option value="search_context">search_context</option>
+                  <option value="list_packs">list_packs</option>
+                </select>
+              </div>
+              <div class="field inline grow">
+                <label for="preview-arg">Argument</label>
+                <input id="preview-arg" type="text" placeholder="[[LANDLORD]], a pack, or a search word" />
+              </div>
+              <button type="submit" class="btn primary">Run</button>
+            </form>
+          </details>
+          <ol id="audit-list" class="audit-list"></ol>
+        </section>
 
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
-          <button id="cancel-alias-btn" type="button" class="btn">Cancel</button>
-          <button id="save-alias-btn" type="submit" class="btn primary">Encrypt &amp; Save</button>
-        </div>
-      </form>
+        <!-- ---------- SECURITY & MCP ---------- -->
+        <section id="view-security" class="view" hidden>
+          <div class="settings">
+            <article class="card" id="connect-card">
+              <h2 class="h3">Connect an AI app</h2>
+              <p class="fine">Every app talks to the MCP server, which can read <code>aliases.db</code> and nothing else. Issue a token below and it's filled in here.</p>
+              <div class="seg" role="tablist" aria-label="AI app">
+                <button role="tab" class="seg-btn" aria-selected="true" data-client="claude" id="tab-claude" aria-controls="client-panel">Claude Desktop</button>
+                <button role="tab" class="seg-btn" aria-selected="false" data-client="cursor" id="tab-cursor" aria-controls="client-panel" tabindex="-1">Cursor</button>
+                <button role="tab" class="seg-btn" aria-selected="false" data-client="chatgpt" id="tab-chatgpt" aria-controls="client-panel" tabindex="-1">ChatGPT</button>
+              </div>
+              <div id="client-panel" role="tabpanel" aria-labelledby="tab-claude">
+                <p id="client-hint" class="fine"></p>
+                <pre id="client-config" class="code" tabindex="0"></pre>
+                <div class="row gap wrap">
+                  <button class="btn primary sm" data-action="copy-config"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copy</button>
+                  <a id="chatgpt-docs-link" class="btn sm" href="/project-docs/CHATGPT-APP.md" target="_blank" rel="noopener" hidden>Read docs/CHATGPT-APP.md</a>
+                </div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="row between"><h2 class="h3">Access tokens</h2><span id="token-status" class="chip"></span></div>
+              <p class="fine">One token per app or device. Give each only the packs it needs. A work assistant doesn't need your health pack.</p>
+              <form id="token-form" class="token-form">
+                <div class="field">
+                  <label for="token-label">Name</label>
+                  <input id="token-label" type="text" placeholder="Work laptop, Claude" required maxlength="80" />
+                </div>
+                <fieldset class="field">
+                  <legend>Packs it can read</legend>
+                  <div id="token-packs" class="chips"></div>
+                </fieldset>
+                <button type="submit" class="btn primary">Issue token</button>
+              </form>
+              <div id="new-token" class="banner ok" hidden></div>
+              <ul id="tokens-list" class="plain-list"></ul>
+              <div class="panic-box">
+                <div>
+                  <strong>Panic lock</strong>
+                  <p class="fine">Revokes every token at once. Connected apps get "access denied" on their next lookup.</p>
+                </div>
+                <button class="btn danger" data-action="panic"><svg class="i" aria-hidden="true"><use href="#i-panic"/></svg>Revoke all</button>
+              </div>
+            </article>
+
+            <article class="card">
+              <h2 class="h3">Backup &amp; restore</h2>
+              <p class="fine">The <code>.maskbox</code> file holds ciphertext and AI-safe notes only. It opens with your passphrase or recovery key.</p>
+              <div class="row gap wrap">
+                <button class="btn primary" data-action="export">Export backup</button>
+                <label class="btn file-btn">Restore from file<input id="import-input" type="file" accept=".maskbox,.json,application/json" class="sr-only" /></label>
+              </div>
+
+              <h3 class="h4">Change passphrase</h3>
+              <p class="fine">Re-wraps the vault key. Aliases aren't re-encrypted and your recovery key keeps working.</p>
+              <form id="rotate-form" class="row gap wrap">
+                <label for="new-pass" class="sr-only">New passphrase</label>
+                <input id="new-pass" type="password" autocomplete="new-password" minlength="8" placeholder="New passphrase" required class="grow" />
+                <button type="submit" class="btn">Change</button>
+              </form>
+
+              <h3 class="h4"><label for="autolock">Auto-lock</label></h3>
+              <p class="fine">Forgets the key after this much inactivity.</p>
+              <div class="field inline">
+                <select id="autolock"><option value="5">5 minutes idle</option><option value="15">15 minutes idle</option><option value="60">1 hour idle</option><option value="0">Never</option></select>
+              </div>
+            </article>
+
+            <article class="card">
+              <h2 class="h3">Decoy vault</h2>
+              <p class="fine">A vault of made-up people for screenshots, demos and trying things out. Loading it <strong>replaces</strong> the vault on this device.</p>
+              <button class="btn" data-action="demo">Load decoy vault</button>
+              <h3 class="h4 danger-text">Delete everything</h3>
+              <p class="fine">Wipes both databases on this device and revokes all tokens. Export a backup first if you might want it back.</p>
+              <button class="btn danger-ghost" data-action="reset">Delete vault</button>
+            </article>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
 
-  <!-- ======================== RECOVERY KEY MODAL ======================== -->
-  <div id="recovery-modal" class="modal-backdrop hidden">
-    <div class="modal" style="max-width: 520px;">
-      <div class="modal-header">
-        <h3>Save Your Offline Recovery Key</h3>
-      </div>
-      <p class="inline-note" style="margin-top: 0;">
-        maskbox is zero-knowledge — we cannot reset a forgotten passphrase. Print or store this key somewhere safe offline.
-      </p>
-      <div id="recovery-key-display" class="recovery-key-box"></div>
-      <div style="display: flex; justify-content: flex-end; gap: 8px;">
-        <button id="copy-recovery-btn" class="btn">Copy Key</button>
-        <button id="close-recovery-btn" class="btn primary">I Saved It</button>
-      </div>
-    </div>
-  </div>
+  <!-- ======================= ALIAS EDITOR ======================= -->
+  <dialog id="alias-dialog" class="sheet" aria-labelledby="alias-dialog-title">
+    <form id="alias-form" novalidate>
+      <header class="sheet-head">
+        <h2 id="alias-dialog-title">Add alias</h2>
+        <button type="button" class="btn icon-btn ghost" data-close aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="sheet-body">
+        <div class="cols">
+          <div class="field">
+            <label for="f-token">Alias</label>
+            <div class="affix"><span aria-hidden="true">[[</span><input id="f-token" type="text" class="mono" placeholder="LANDLORD" required autocomplete="off" spellcheck="false" aria-describedby="f-token-hint" /><span aria-hidden="true">]]</span></div>
+            <p id="f-token-hint" class="hint">The name your AI uses. Letters, numbers, _ or -.</p>
+          </div>
+          <div class="field">
+            <label for="f-pack">Pack</label>
+            <input id="f-pack" type="text" list="pack-options" required autocomplete="off" aria-describedby="f-pack-hint" />
+            <datalist id="pack-options"><option value="work"></option><option value="housing"></option><option value="family"></option><option value="job-hunt"></option><option value="health"></option><option value="general"></option></datalist>
+            <p id="f-pack-hint" class="hint">Tokens can be limited to packs.</p>
+          </div>
+        </div>
 
-  <div id="toast" class="toast hidden"></div>
+        <fieldset class="zone secret">
+          <legend><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Private: encrypted here, never shown to AI</legend>
+          <div class="cols">
+            <div class="field"><label for="f-full">Real name or value</label><input id="f-full" type="text" required autocomplete="off" placeholder="Rajesh Verma" /></div>
+            <div class="field"><label for="f-first">Short form <code>:first</code></label><input id="f-first" type="text" autocomplete="off" placeholder="Rajesh" /></div>
+            <div class="field"><label for="f-phone">Phone <code>:phone</code></label><input id="f-phone" type="tel" autocomplete="off" /></div>
+            <div class="field"><label for="f-email">Email <code>:email</code></label><input id="f-email" type="email" autocomplete="off" /></div>
+          </div>
+          <div class="field"><label for="f-extra">Private note</label><input id="f-extra" type="text" autocomplete="off" placeholder="Address, policy number, exact salary…" /></div>
+          <details class="ratio">
+            <summary>Ratio mode: turn two exact numbers into a safe comparison</summary>
+            <p class="fine">Only the percentage goes into the AI-visible ratio label. The numbers aren't saved anywhere.</p>
+            <div class="row gap wrap end">
+              <div class="field inline"><label for="rc-base">Current</label><input id="rc-base" type="number" step="any" inputmode="decimal" /></div>
+              <div class="field inline"><label for="rc-cand">New</label><input id="rc-cand" type="number" step="any" inputmode="decimal" /></div>
+              <button type="button" class="btn sm" data-action="compute-ratio">Make label</button>
+            </div>
+          </details>
+        </fieldset>
+
+        <fieldset class="zone safe">
+          <legend><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg>Your AI can read this</legend>
+          <div class="field">
+            <label for="f-safe-note">Safe note</label>
+            <textarea id="f-safe-note" rows="3" placeholder="Prefers short, formal messages; lease renewal in March." aria-describedby="safe-note-lint"></textarea>
+            <ul id="safe-note-lint" class="notes" aria-live="polite"></ul>
+          </div>
+          <div class="cols">
+            <div class="field">
+              <label for="f-style">Tone</label>
+              <select id="f-style"><option>neutral</option><option>formal</option><option>casual</option><option>concise</option><option>warm</option><option>firm</option></select>
+            </div>
+            <div class="field"><label for="f-pronouns">Pronouns</label><input id="f-pronouns" type="text" list="pronoun-options" autocomplete="off" />
+              <datalist id="pronoun-options"><option value="she/her"></option><option value="he/him"></option><option value="they/them"></option></datalist></div>
+            <div class="field"><label for="f-ratio">Ratio label</label><input id="f-ratio" type="text" class="mono" placeholder="OFFER_B: +18% vs current" autocomplete="off" /></div>
+            <div class="field"><label for="f-tags">Tags</label><input id="f-tags" type="text" placeholder="lease, rent" autocomplete="off" /></div>
+          </div>
+          <div class="field">
+            <label for="f-ttl">Self-destruct</label>
+            <select id="f-ttl" aria-describedby="f-ttl-hint">
+              <option value="">Keep until I delete it</option>
+              <option value="preserve">Keep current expiry</option>
+              <option value="24">After 24 hours</option>
+              <option value="168">After 7 days</option>
+              <option value="720">After 30 days</option>
+            </select>
+            <p id="f-ttl-hint" class="hint">For short-lived things: an offer, a dispute, a medical week. When time's up the AI stops seeing it and it's deleted.</p>
+          </div>
+        </fieldset>
+      </div>
+      <footer class="sheet-foot">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button id="save-alias-btn" type="submit" class="btn primary">Encrypt &amp; save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ======================= CONFIRM ======================= -->
+  <dialog id="confirm-dialog" class="sheet narrow" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+    <form method="dialog">
+      <div class="sheet-body">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-body" class="muted"></p>
+        <div id="confirm-type-wrap" class="field" hidden>
+          <label for="confirm-type" id="confirm-type-label"></label>
+          <input id="confirm-type" type="text" autocomplete="off" />
+        </div>
+      </div>
+      <footer class="sheet-foot">
+        <button value="cancel" class="btn">Cancel</button>
+        <button id="confirm-ok" value="ok" class="btn danger">Confirm</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <div id="print-kit" class="print-kit" aria-hidden="true">
+    <h1>maskbox recovery kit</h1>
+    <p>This key unlocks your maskbox vault if you forget your passphrase. Anyone who has it and your vault file can read your vault. Keep it somewhere safe and offline.</p>
+    <p class="print-key" id="print-key"></p>
+    <p>Created <span id="print-date"></span></p>
+  </div>
 
   <script type="module" src="/static/app.js"></script>
 </body>

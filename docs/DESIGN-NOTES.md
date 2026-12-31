@@ -1,0 +1,39 @@
+# Dashboard design notes
+
+The dashboard in `web/` follows the README's flow, architecture and feature list. This file records where it differs from the README, and why.
+
+## Where it differs from the README
+
+1. **A "Privacy" overview is the home page, not the vault.** The README doesn't specify one. It has an exposure score (0–100, lower is better), a list of findings with Edit/Review buttons, AI lookups in the last 24 hours, pending AI suggestions, and six short tips. The brief asked the dashboard to make people aware of their privacy, and a score with plain reasons does that better than a list of aliases. The score is a heuristic and the page says so.
+
+2. **Quasi-identifier checks go beyond the README's linter.** The README's linter looks for emails, phones, URLs, IDs, amounts and leaked real values. `web/exposure.js` also flags addresses, exact dates, exact ages, rare job titles, health terms outside the `health` pack, runs of name-like words and very long notes. Three or more of these in one note become a single "could single someone out" finding. This is the README's own "quasi-identifier risk" caveat, made visible. The alias editor runs the same checks as the overview, so the two never disagree. Only a leaked real value blocks saving, as before. The rest are warnings. The decoy vault has one deliberately over-specific alias, `[[NEIGHBOUR]]`, so the warning shows in demos.
+
+3. **"What the AI saw" checks every response against your decrypted vault.** The README asks for a live log with exact JSON. Each entry also gets a "No real values" or "Real value found" badge, and a summary line covers the whole log. The check runs in the browser after decryption. The server never sees plaintext.
+
+4. **The decoy vault no longer wipes a real vault in one click.** The first iteration called `/api/vault/reset` from the unlock screen. Now, if a real vault exists, loading the decoy means typing "replace". Restore needs "restore" and delete needs "delete".
+
+5. **Onboarding has four steps:** what maskbox does, an honest can/can't list, a passphrase with a strength meter, and a recovery key with copy, download and print. You can't open the vault until you tick "I've stored it". The README only says a recovery key is generated at setup.
+
+6. **Paste & Scrub and Paste & Unmask are one tap each.** "Paste, scrub & copy" and "Paste & unmask" read the clipboard and copy the result straight away, which serves the README's < 3 second goal. Scrub output is highlighted: solid for vault aliases, dashed for temporary tokens. Scrub also lists capitalised words that look like names and are still visible, each with a "Make alias" button. If an unmasked draft has leftover tokens or cross-pack swaps, copying asks for confirmation first.
+
+7. **`#draft=` is removed from the address bar and history** as soon as it's read, so a real draft link doesn't linger in history.
+
+8. **Per-token revoke** (`POST /api/tokens/{id}/revoke`) sits alongside Panic lock. When no active tokens remain, the access manifest is locked, the same state Panic lock produces.
+
+9. **Packs are chosen with toggles when issuing a token**, not typed as free text. The README asks for per-pack tokens. The overview flags a `*` token when `health` or `family` aliases exist.
+
+10. **Auto-lock.** The vault locks after 5, 15 or 60 idle minutes, or never. The default is 15. This isn't in the README. It's there because the decrypted vault sits in page memory.
+
+11. **Visual language.** The first iteration used amber for "secret", emerald for "safe" and emoji icons. Now teal is the only accent, amber and red mean warning and danger, the icons are inline SVG and the fonts come from the system. No webfonts or CDNs load, so the dashboard makes no third-party requests. Each alias card shows two blocks: "Only you see" (decrypted, can be blurred with Hide values) and "AI sees".
+
+12. **Security headers.** `vault_api` now sends a strict CSP (`script-src 'self'`, `frame-ancestors 'none'`), `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`. This page holds decrypted values, so no other site may script it or frame it.
+
+13. **PWA.** The service worker is served at `/sw.js` so its scope covers `/`. It caches the app shell for offline opening and never caches `/api/*`. The manifest now has 192/512 PNG icons plus an SVG.
+
+14. **The ChatGPT panel** shows the HTTP MCP endpoint from `GET /api/mcp/config` (`http_endpoint`). The default is `http://localhost:8001/mcp` and `MASKBOX_MCP_PUBLIC_URL` overrides it. The panel links `docs/CHATGPT-APP.md` through a new plain-text route, `/project-docs/<name>.md`. That route only serves `*.md` files from `docs/` and returns 404 until the ChatGPT app docs land.
+
+## Things noticed but not changed
+
+- `crypto.js` says the recovery key is "160-bit". It's 20 characters from a 32-letter alphabet, so about 100 bits. That's still strong, but the comment is wrong.
+- KDF is PBKDF2-SHA256 at 600k rounds. Argon2id via WASM, which the README prefers, isn't in yet.
+- `vault_api` has no authentication of its own. It's meant to run on localhost. Don't expose port 8000 to a network.

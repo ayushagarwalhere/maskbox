@@ -238,6 +238,25 @@ app.add_middleware(
 )
 
 
+DASHBOARD_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    # Decrypted values only ever exist in this page, so lock it down: no third-party
+    # scripts, no framing, no referrer leaking a #draft= handoff URL.
+    response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
+
+
 # ---------------------------------------------------------------------------
 # Health & Info
 # ---------------------------------------------------------------------------
@@ -758,6 +777,22 @@ def create_mcp_token(payload: McpTokenCreateRequest) -> dict[str, Any]:
     }
 
 
+@app.post("/api/tokens/{token_id}/revoke")
+def revoke_mcp_token(token_id: str) -> dict[str, Any]:
+    """Revoke one MCP token (for a lost device or an app you stopped using)."""
+    now = utc_iso()
+    with connect_vault_db() as vconn:
+        row = vconn.execute("SELECT revoked FROM mcp_tokens WHERE id = ?", (token_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Token not found.")
+        vconn.execute(
+            "UPDATE mcp_tokens SET revoked = 1, revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+            (now, token_id),
+        )
+    publish_mcp_access()
+    return {"revoked": True, "id": token_id}
+
+
 @app.post("/api/tokens/panic-revoke")
 def panic_revoke_tokens() -> dict[str, Any]:
     """Immediately revoke every MCP token (stores revocation timestamp in control file too)."""
@@ -1045,22 +1080,24 @@ def get_mcp_config() -> dict[str, Any]:
     server_script = str((BASE_DIR / "mcp_server" / "server.py").resolve())
     aliases_path = str(ALIASES_DB_PATH.resolve())
     audit_path = str(AUDIT_LOG_PATH.resolve())
+    stdio_server = {
+        "command": "python",
+        "args": [server_script],
+        "env": {
+            "MASKBOX_ALIASES_DB": aliases_path,
+            "MASKBOX_AUDIT_LOG": audit_path,
+            "MASKBOX_ACCESS_FILE": str(ACCESS_FILE_PATH.resolve()),
+            "MASKBOX_MCP_TOKEN": "PASTE_TOKEN_HERE",
+            "MASKBOX_ALLOWED_PACKS": "*",
+        },
+    }
+    # Where the streamable-http MCP server is reachable (docker-compose publishes :8001/mcp).
+    http_endpoint = os.getenv("MASKBOX_MCP_PUBLIC_URL", "http://localhost:8001/mcp")
     return {
-        "claude_desktop_config": {
-            "mcpServers": {
-                "maskbox": {
-                    "command": "python",
-                    "args": [server_script],
-                    "env": {
-                        "MASKBOX_ALIASES_DB": aliases_path,
-                        "MASKBOX_AUDIT_LOG": audit_path,
-                        "MASKBOX_ACCESS_FILE": str(ACCESS_FILE_PATH.resolve()),
-                        "MASKBOX_MCP_TOKEN": "PASTE_TOKEN_HERE",
-                        "MASKBOX_ALLOWED_PACKS": "*",
-                    },
-                }
-            }
-        }
+        "claude_desktop_config": {"mcpServers": {"maskbox": stdio_server}},
+        "cursor_config": {"mcpServers": {"maskbox": stdio_server}},
+        "http_endpoint": http_endpoint,
+        "chatgpt_docs": "docs/CHATGPT-APP.md",
     }
 
 
@@ -1076,3 +1113,26 @@ if WEB_DIR.exists():
 @app.get("/")
 def serve_index() -> FileResponse:
     return FileResponse(str(WEB_DIR / "index.html"))
+
+
+DOCS_DIR = BASE_DIR / "docs"
+DOC_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+\.md$")
+
+
+@app.get("/project-docs/{name}")
+def serve_project_doc(name: str) -> FileResponse:
+    """Plain-text view of docs/*.md so the dashboard can link setup guides offline."""
+    path = DOCS_DIR / name
+    if not DOC_NAME_RE.match(name) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return FileResponse(str(path), media_type="text/plain; charset=utf-8")
+
+
+@app.get("/sw.js")
+def serve_service_worker() -> FileResponse:
+    # Served from the root so the worker's scope covers the whole dashboard.
+    return FileResponse(
+        str(WEB_DIR / "sw.js"),
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
