@@ -14,11 +14,12 @@ COPY mcp_server ./mcp_server
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/fly/start.sh /start.sh
 
-# Two unix users stand in for the two containers of docker-compose: the MCP user
-# cannot read the vault directory.
+# Unix users stand in for the containers of docker-compose: the MCP user cannot
+# read the vault directory or write aliases/token hashes; Caddy runs as "web".
 RUN groupadd --system maskbox \
  && useradd --system --no-create-home -g maskbox vault \
  && useradd --system --no-create-home -g maskbox mcp \
+ && useradd --system --no-create-home --user-group web \
  && chmod +x /start.sh
 
 ENV MASKBOX_SITE_ADDRESS=":8080" \

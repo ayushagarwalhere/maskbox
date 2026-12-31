@@ -34,6 +34,8 @@ services:
       MASKBOX_HOSTED: "1"
       MASKBOX_PUBLIC_URL: "${MASKBOX_PUBLIC_URL:-https://${MASKBOX_DOMAIN}}"
       MASKBOX_OWNER_PASSWORD_HASH: "${MASKBOX_OWNER_PASSWORD_HASH:?run: python -m vault_api.oauth hash-password}"
+      # Caddy replaces X-Forwarded-For with the real peer address, so trust only that header.
+      MASKBOX_TRUSTED_IP_HEADER: X-Forwarded-For
       MASKBOX_DATA_DIR: /data/aliases
       MASKBOX_VAULT_DB: /data/vault/vault.db
       MASKBOX_ALIASES_DB: /data/aliases/aliases.db

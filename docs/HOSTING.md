@@ -23,7 +23,8 @@ Before this, the dashboard had no login: anyone who could reach port 8000 could 
 
 - Every `/api/*` route and the dashboard page need an owner session. Without one the API answers `401 {"login_required": true}` and `/` redirects to `/owner/login`.
 - The OAuth consent screen also needs the owner session, so only you can approve an app.
-- The MCP server never runs in "open local mode"; every `/mcp` request needs a valid token.
+- The MCP server never runs in "open local mode"; every `/mcp` request needs a valid token. It also fails closed on the token list itself: a missing access file is only "open" on a local box with no hosted flag, no `MASKBOX_PUBLIC_URL`, no `MASKBOX_MCP_TOKEN` and no bearer header; a file that exists but cannot be parsed falls back to the last good copy for at most 3 seconds, then denies. The vault API publishes that file atomically (temp file, fsync, rename), so readers never see half of it.
+- `/healthz` answers `{"status": "ok"}` without a session for container and Fly health checks. It reveals nothing else. `/api/health`, `/docs`, `/redoc` and `/openapi.json` need the session.
 - The vault API refuses to start without `MASKBOX_OWNER_PASSWORD_HASH` or with a non-HTTPS `MASKBOX_PUBLIC_URL` (fail closed).
 
 Design:
@@ -32,7 +33,8 @@ Design:
 - **Only a hash is configured.** `python -m vault_api.oauth hash-password` prompts twice and prints `scrypt:32768:8:1:<salt>:<hash>` (scrypt, 32 MiB, random 16-byte salt). Put that in `MASKBOX_OWNER_PASSWORD_HASH`. It uses `:` separators so docker compose and shells do not expand it.
 - **Session cookie.** On success the server sets `__Host-maskbox_owner`: 32 random bytes, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, 12 hours. Only its SHA-256 is stored (`owner_sessions` in `vault.db`). `Lax` rather than `Strict` because the consent page is reached by a top-level redirect from ChatGPT; writes are still CSRF-protected by the `X-Maskbox` header check and the Origin check.
 - **Rotation ends sessions.** Each session records a fingerprint of the configured hash. Change the password hash and restart, and every existing session stops working.
-- **Brute force.** scrypt makes each guess slow, and 10 failed attempts from one client IP within 15 minutes lock that IP out for the rest of the window.
+- **Brute force.** scrypt makes each guess slow (it runs off the event loop). 10 failed attempts from one client within 15 minutes lock that client out for the rest of the window, and 100 failures from all clients together lock sign-in for everyone for the window, so rotating addresses buys nothing. The failure store is capped at 10,000 clients, oldest evicted first.
+- **Which address is "the client".** By default the TCP peer. Proxy headers are client-controlled unless your own proxy overwrites them, so maskbox trusts exactly one, named in `MASKBOX_TRUSTED_IP_HEADER`, and uses its last (closest-proxy) entry. The hosted compose file sets `X-Forwarded-For` (Caddy replaces it with the real peer); the Fly setup sets `Fly-Client-IP` (Fly's edge overwrites it). Leave it unset if nothing in front of maskbox rewrites a header.
 - **Sign out:** `POST /owner/logout` deletes the session row.
 
 This is one owner per deployment. There are no user accounts and no sign-up.
@@ -75,7 +77,16 @@ Backups: the dashboard's encrypted `.maskbox` export, or back up the `vault_data
 
 ## Option B: Fly.io (one machine)
 
-Fly runs one image per machine and volumes attach to a single machine, so `deploy/fly/` packs Caddy, the vault API and the MCP server into one image. Fly terminates TLS; Caddy listens on `:8080` and routes paths. Isolation there is by unix user instead of by container: the MCP process runs as user `mcp`, which cannot read `/data/vault` (mode 700, owned by `vault`), and it starts without `MASKBOX_VAULT_DB` in its environment. That is weaker than separate containers; use Option A if that matters to you.
+Fly runs one image per machine and volumes attach to a single machine, so `deploy/fly/` packs Caddy, the vault API and the MCP server into one image. Fly terminates TLS; Caddy listens on `:8080` and routes paths. Isolation there is by unix user instead of by container. `deploy/fly/start.sh` sets up the volume on every boot:
+
+| Path | Owner | Mode | MCP user (`mcp`) can |
+| --- | --- | --- | --- |
+| `/data/vault` | `vault:maskbox` | dir 0700, files 0600 | nothing, not even list it |
+| `/data/aliases` | `vault:maskbox` | dir 0750, files 0640 | read `aliases.db`, not write |
+| `/data/access` | `vault:maskbox` | dir 0750, files 0640 | read token hashes, not write |
+| `/data/audit` | `mcp:maskbox` | dir 2770, files 0660 | append the audit log and proposals |
+
+The vault API runs with `umask 027` so new files come out 0640; the MCP server runs with `umask 007` and without `MASKBOX_VAULT_DB` or the owner hash in its environment; Caddy runs as the unprivileged `web` user on :8080. This is still weaker than separate containers (a kernel or root compromise crosses it); use Option A if that matters to you.
 
 ```bash
 cp deploy/fly/fly.toml fly.toml          # edit app name and the four URLs

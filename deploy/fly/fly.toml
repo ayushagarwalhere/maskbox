@@ -9,6 +9,7 @@ primary_region = "bom"
   MASKBOX_APP_DOMAIN = "https://maskbox-change-me.fly.dev"
   MASKBOX_ALLOWED_HOSTS = "maskbox-change-me.fly.dev"
   MASKBOX_ALLOWED_PACKS = "*"
+  MASKBOX_TRUSTED_IP_HEADER = "Fly-Client-IP"
   # MASKBOX_OWNER_PASSWORD_HASH is a secret: fly secrets set MASKBOX_OWNER_PASSWORD_HASH='scrypt:...'
 
 [[mounts]]
@@ -27,5 +28,5 @@ primary_region = "bom"
     grace_period = "15s"
     interval = "30s"
     method = "GET"
-    path = "/owner/login"
+    path = "/healthz"
     timeout = "5s"
