@@ -1,0 +1,42 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Don't file it here. Use private vulnerability reporting (see SECURITY.md).
+        Never paste real values from your vault into an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. maskbox up\n2. ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: maskbox version
+      description: Output of `maskbox version`, or the commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options: [Dashboard, Vault API, MCP server (stdio), MCP server (HTTP / ChatGPT app), Docker, Other]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: OS, browser, Python version, MCP client
