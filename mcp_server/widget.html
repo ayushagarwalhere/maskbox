@@ -46,6 +46,8 @@
   button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
   button:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
   .empty { color: var(--muted); }
+  .why { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+  .copied { color: var(--ok); font-size: 12px; align-self: center; }
 </style>
 </head>
 <body>
@@ -76,9 +78,35 @@
 
   function openLink(href) {
     if (window.openai && typeof window.openai.openExternal === "function") {
-      window.openai.openExternal({ href: href });
+      // redirectUrl:false stops ChatGPT appending ?redirectUrl=..., which would land inside the #draft fragment.
+      window.openai.openExternal({ href: href, redirectUrl: false });
     } else {
       rpc("ui/open-link", { url: href });
+    }
+  }
+
+  function why(text) { return el("p", "why", text); }
+
+  // Clipboard API first; the hidden-textarea path covers sandboxed iframes and older mobile browsers.
+  function copyText(text, status) {
+    function legacy() {
+      var ta = el("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove();
+      status.textContent = ok ? "Copied" : "Select the text above and copy it";
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { status.textContent = "Copied"; }, legacy);
+    } else {
+      legacy();
     }
   }
 
@@ -121,6 +149,7 @@
     var g = el("div", "grid");
     list.forEach(function (a) { g.appendChild(aliasCard(a)); });
     frag.appendChild(g);
+    frag.appendChild(why("Only tokens and safe notes reach the chat; the real values stay encrypted in your vault."));
     return frag;
   }
 
@@ -140,7 +169,14 @@
     b.type = "button";
     b.addEventListener("click", function () { openLink(data.unmask_url); });
     act.appendChild(b);
+    var cp = el("button", "secondary", "Copy draft");
+    cp.type = "button";
+    var status = el("span", "copied");
+    cp.addEventListener("click", function () { copyText(data.draft, status); });
+    act.appendChild(cp);
+    act.appendChild(status);
     c.appendChild(act);
+    c.appendChild(why("Unmasking happens in your browser. The draft travels in the link's #fragment, which is never sent to a server."));
     frag.appendChild(c);
     return frag;
   }
@@ -166,7 +202,7 @@
       c.appendChild(el("p", "sub", "Scrubbed copy"));
       c.appendChild(el("pre", "draft mono", pc.scrubbed_text));
     }
-    c.appendChild(el("p", "note sub", pc.note));
+    c.appendChild(why(pc.note));
     var act = el("div", "actions");
     var b = el("button", findings.length ? "" : "secondary", "Open Paste & Scrub");
     b.type = "button";
@@ -177,12 +213,35 @@
     return frag;
   }
 
+  function renderPacks(data) {
+    var frag = document.createDocumentFragment();
+    frag.appendChild(header("maskbox packs", "Packs this connection can read"));
+    var m = el("div", "meta");
+    (data.packs || []).forEach(function (p) {
+      m.appendChild(el("span", "chip", p.pack + " · " + p.active_aliases));
+    });
+    frag.appendChild(m.childNodes.length ? m : el("p", "empty", "No packs in this scope."));
+    frag.appendChild(why("Each access token only sees the packs it was issued for."));
+    return frag;
+  }
+
+  function renderProposal(data) {
+    var frag = document.createDocumentFragment();
+    frag.appendChild(header("Note suggestion queued", "Waiting for your review in maskbox"));
+    var c = el("div", "card");
+    c.appendChild(el("span", "token", data.token));
+    c.appendChild(why("Nothing changes until you approve it in the dashboard's Pending Review list."));
+    frag.appendChild(c);
+    return frag;
+  }
+
   function renderGuidance(data) {
     var frag = document.createDocumentFragment();
     frag.appendChild(header("Write with aliases", data.guidance));
     var m = el("div", "meta");
     (data.available_tokens || []).forEach(function (t) { m.appendChild(el("span", "chip mono", t)); });
     frag.appendChild(m.childNodes.length ? m : el("p", "empty", "No tokens available in this scope."));
+    frag.appendChild(why("Write these tokens instead of real names or numbers; maskbox fills them in locally."));
     return frag;
   }
 
@@ -192,6 +251,8 @@
     if (data.privacy_check) view = renderPrivacy(data.privacy_check);
     else if (typeof data.draft === "string") view = renderDraft(data);
     else if (Array.isArray(data.aliases)) view = renderAliases(data);
+    else if (Array.isArray(data.packs)) view = renderPacks(data);
+    else if (data.status === "pending_review") view = renderProposal(data);
     else if (data.error) { view = el("p", "warn", data.error); }
     else if (data.guidance) view = renderGuidance(data);
     else return;
