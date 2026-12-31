@@ -94,7 +94,6 @@ def is_expired(expires_at: str | None) -> bool:
 
 def sweep_expired_aliases() -> int:
     """Purge expired TTL burner contexts from both aliases.db and vault.db."""
-    now_iso = utc_iso()
     expired_tokens: list[str] = []
     with connect_aliases_db() as aconn:
         rows = aconn.execute(
@@ -219,7 +218,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="maskbox Vault API",
-    version="0.1.0",
+    version="0.2.0",
     description="Zero-knowledge Personal Alias Vault API with strict dual-SQLite isolation.",
     lifespan=lifespan,
 )
@@ -303,7 +302,7 @@ def health() -> dict[str, Any]:
         secret_rows = vconn.execute("SELECT COUNT(*) FROM vault_secrets").fetchone()[0]
     return {
         "status": "ok",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "vault_initialized": initialized,
         "active_aliases": active_aliases,
         "encrypted_rows": secret_rows,
