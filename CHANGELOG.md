@@ -42,6 +42,7 @@ All notable changes to maskbox are listed here. The format follows
 - The unlocked vault key is non-extractable.
 - AAD is rebuilt on the client, and alias names can no longer carry real values.
 - Text sent to the privacy check is kept out of the audit log; audit entries hold metadata only.
+- The audit log for `search_context` and `get_alias_context` records only the length of what the AI typed, not the text.
 
 ## [0.1.0] - 2026-12-31
 

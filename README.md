@@ -179,7 +179,7 @@ pip install fastapi "uvicorn[standard]" pydantic
 uvicorn vault_api.main:app --reload --port 8000
 ```
 
-Open http://localhost:8000 and click **Load Decoy / Demo Vault** to test PII linting, **Paste & Scrub**, **Paste & Unmask**, **Ratio Mode**, and **"What the AI Saw"** in seconds.
+Open http://localhost:8000 and click **Try the demo vault** on the welcome screen (or, after onboarding, **Load decoy vault** in the **Security & MCP** tab) to test PII linting, **Paste & Scrub**, **Paste & Unmask**, **Ratio Mode**, and **"What the AI Saw"** in seconds.
 
 To run the strictly isolated read-only MCP server with Claude Desktop / Cursor:
 
