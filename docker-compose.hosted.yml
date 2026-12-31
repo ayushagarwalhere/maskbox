@@ -1,0 +1,83 @@
+# Hosted maskbox on one domain with automatic HTTPS (Caddy).
+#
+#   MASKBOX_DOMAIN=maskbox.example.com \
+#   MASKBOX_OWNER_PASSWORD_HASH='scrypt:...' \
+#   docker compose -f docker-compose.hosted.yml up -d --build
+#
+# See docs/HOSTING.md. Point the domain's DNS at this machine and open ports 80 and 443 first.
+services:
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      MASKBOX_SITE_ADDRESS: "${MASKBOX_DOMAIN:?set MASKBOX_DOMAIN, e.g. maskbox.example.com}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - vault_api
+      - mcp_server
+    restart: unless-stopped
+
+  vault_api:
+    build:
+      context: .
+      dockerfile: vault_api/Dockerfile
+    # No published port: only Caddy reaches it.
+    expose:
+      - "8000"
+    environment:
+      MASKBOX_HOSTED: "1"
+      MASKBOX_PUBLIC_URL: "${MASKBOX_PUBLIC_URL:-https://${MASKBOX_DOMAIN}}"
+      MASKBOX_OWNER_PASSWORD_HASH: "${MASKBOX_OWNER_PASSWORD_HASH:?run: python -m vault_api.oauth hash-password}"
+      MASKBOX_DATA_DIR: /data/aliases
+      MASKBOX_VAULT_DB: /data/vault/vault.db
+      MASKBOX_ALIASES_DB: /data/aliases/aliases.db
+      MASKBOX_AUDIT_LOG: /data/audit/mcp_audit.jsonl
+      MASKBOX_ACCESS_FILE: /data/access/mcp_access.json
+    volumes:
+      - vault_data:/data/vault:rw
+      - aliases_data:/data/aliases:rw
+      - audit_data:/data/audit:rw
+      - access_data:/data/access:rw
+    restart: unless-stopped
+
+  mcp_server:
+    build:
+      context: .
+      dockerfile: mcp_server/Dockerfile
+    expose:
+      - "8001"
+    environment:
+      MASKBOX_HOSTED: "1"
+      MASKBOX_PUBLIC_URL: "${MASKBOX_PUBLIC_URL:-https://${MASKBOX_DOMAIN}}"
+      MASKBOX_DASHBOARD_URL: "${MASKBOX_DASHBOARD_URL:-https://${MASKBOX_DOMAIN}/}"
+      MASKBOX_APP_DOMAIN: "${MASKBOX_APP_DOMAIN:-https://${MASKBOX_DOMAIN}}"
+      MASKBOX_ALLOWED_HOSTS: "${MASKBOX_ALLOWED_HOSTS:-${MASKBOX_DOMAIN}}"
+      MASKBOX_ALIASES_DB: /data/aliases/aliases.db
+      MASKBOX_AUDIT_LOG: /data/audit/mcp_audit.jsonl
+      MASKBOX_ACCESS_FILE: /data/access/mcp_access.json
+      MASKBOX_MCP_TRANSPORT: streamable-http
+      MASKBOX_MCP_HOST: 0.0.0.0
+      MASKBOX_MCP_PORT: "8001"
+      MASKBOX_ALLOWED_PACKS: "*"
+    volumes:
+      # Same hard isolation as docker-compose.yml: NO vault_data mount.
+      - aliases_data:/data/aliases:ro
+      - access_data:/data/access:ro
+      - audit_data:/data/audit:rw
+    depends_on:
+      - vault_api
+    restart: unless-stopped
+
+volumes:
+  vault_data:
+  aliases_data:
+  audit_data:
+  access_data:
+  caddy_data:
+  caddy_config:

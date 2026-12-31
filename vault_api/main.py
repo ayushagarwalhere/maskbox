@@ -1175,7 +1175,7 @@ def get_mcp_config() -> dict[str, Any]:
         },
     }
     # Where the streamable-http MCP server is reachable (docker-compose publishes :8001/mcp).
-    http_endpoint = os.getenv("MASKBOX_MCP_PUBLIC_URL", "http://localhost:8001/mcp")
+    http_endpoint = oauth.expected_resource()  # MASKBOX_MCP_RESOURCE, PUBLIC_URL/mcp or MCP_PUBLIC_URL
     return {
         "claude_desktop_config": {"mcpServers": {"maskbox": stdio_server}},
         "cursor_config": {"mcpServers": {"maskbox": stdio_server}},
