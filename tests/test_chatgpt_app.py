@@ -141,6 +141,7 @@ def test_draft_with_aliases_guidance_and_fragment_only_link(env) -> None:
 
 PII_CASES = [
     ("+91 98765 43210", "phone"),
+    ("98765.43210", "phone"),
     ("+919876543210", "phone"),
     ("09876543210", "phone"),
     ("9876543210", "phone"),
@@ -212,7 +213,7 @@ def test_privacy_check_mixed_text_leaves_no_digits_and_logs_metadata_only(env) -
     events = [json.loads(line) for line in audit.splitlines()]
     pc = next(e for e in events if e["tool"] == "privacy_check")
     assert pc["args"] == {"text_chars": len(text)}
-    assert pc["payload"]["counts"]["phone"] == 7 and pc["payload"]["counts"]["card"] == 2
+    assert pc["payload"]["counts"]["phone"] == 8 and pc["payload"]["counts"]["card"] == 2
     dw = [e for e in events if e["tool"] == "draft_with_aliases"]
     assert dw[0]["payload"] == {"mode": "check", "tokens_used": 1, "unknown_tokens": 1}
     assert dw[1]["payload"] == {"mode": "guidance", "available_tokens": 2}

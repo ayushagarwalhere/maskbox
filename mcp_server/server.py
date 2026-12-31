@@ -527,7 +527,7 @@ PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, Any]] = [
     ("ifsc", "IFSC bank code", "medium", re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b"), "TEMP_BANK", None),
     ("iban", "IBAN account", "high", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"), "TEMP_ACCOUNT", None),
     ("phone", "Phone number", "high",
-     re.compile(_NOT_DIGIT_BEFORE + r"(?:\+91[ -]?|0)?[6-9]\d{4}[ -]?\d{5}(?![\w])"), "TEMP_PHONE", None),
+     re.compile(_NOT_DIGIT_BEFORE + r"(?:\+91[ .-]?|0)?[6-9]\d{4}[ .-]?\d{5}(?![\w])"), "TEMP_PHONE", None),
     ("phone", "Phone number", "high",
      re.compile(r"(?<![\w])\+\d{1,3}(?:[ .-]?\(?\d{1,5}\)?){1,5}(?![\w])"), "TEMP_PHONE",
      lambda raw: None if 8 <= len(_digits(raw)) <= 15 else False),
