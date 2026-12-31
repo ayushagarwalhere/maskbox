@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>maskbox: keep real names out of AI chats</title>
+<meta name="description" content="A local-first, zero-knowledge alias vault. ChatGPT, Claude and Cursor see stand-ins like [[LANDLORD]]; your real names and numbers stay encrypted on your device.">
+<link rel="canonical" href="https://ayushagarwalhere.github.io/maskbox/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="maskbox">
+<meta property="og:title" content="maskbox: keep real names out of AI chats">
+<meta property="og:description" content="A local-first, zero-knowledge alias vault. ChatGPT, Claude and Cursor see stand-ins like [[LANDLORD]]; your real names and numbers stay encrypted on your device.">
+<meta property="og:url" content="https://ayushagarwalhere.github.io/maskbox/">
+<meta property="og:image" content="https://ayushagarwalhere.github.io/maskbox/assets/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script>try{var t=localStorage.getItem("maskbox-site-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 12h1.5"/></symbol>
+<symbol id="i-unmask" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-scrub" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M15 15l5 5M20 15l-5 5"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a>
+    <nav class="nav" aria-label="Main">
+      <a href="docs/index.html">Docs</a>
+      <a href="learn/index.html">Learn</a>
+      <a class="hide-sm" href="https://github.com/ayushagarwalhere/maskbox">GitHub</a>
+      <button type="button" class="theme-btn" aria-label="Switch theme" aria-pressed="false"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Local-first alias vault for AI chats</p>
+    <h1>Let your AI know <em>who</em> is who, without telling it <em>who they are</em>.</h1>
+    <p class="lede">maskbox keeps real names, numbers and addresses encrypted on your device. ChatGPT, Claude and Cursor only see stand-ins like <span class="tok">[[LANDLORD]]</span> plus the safe notes you chose to share. When a draft comes back, the real values are swapped in on your device, not in the chat.</p>
+    <div class="actions">
+      <a class="btn primary" href="docs/getting-started.html">Run it locally</a>
+      <a class="btn" href="docs/chatgpt.html">Use with ChatGPT</a>
+    </div>
+    <ul class="trust">
+      <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Self-hosted, no account</li>
+      <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Encrypted in your browser (AES-256-GCM)</li>
+      <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Source on GitHub</li>
+      <li><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>No trackers on the site or in the app</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="demo-title" style="padding-top:24px">
+  <div class="wrap">
+    <div class="section-head">
+      <h2 id="demo-title">What the AI sees vs. what you copy</h2>
+      <p>The left side is a generic chat app connected to maskbox. The right side is maskbox's Paste &amp; Unmask view on your own device. The people and places here are made up.</p>
+    </div>
+    <div class="demo" id="demo" data-steps="Ready.|You ask using the alias, never the real name.|maskbox answers with the alias and its safe note. No real value.|The AI drafts with tokens it was given.|You paste the draft into maskbox on your device.|Real values are swapped in locally. Now copy and send.">
+      <div class="pane" aria-label="What the AI sees">
+        <div class="pane-label"><span>What the AI sees</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+        <div class="pane-body">
+          <div class="bubble user" data-at="1"><span class="who-l">You</span>Draft a firm but polite note to <span class="tok">[[LANDLORD]]</span> asking to cap the renewal at 5%.</div>
+          <div class="toolcall" data-at="2"><b>maskbox · get_alias_context</b>
+{ "token": "[[LANDLORD]]", "pack": "housing",
+  "safe_note": "prefers short, formal messages; lease renewal in March",
+  "pronouns": "he/him" }</div>
+          <div class="bubble bot" data-at="3"><span class="who-l">Assistant</span>Dear <span class="tok">[[LANDLORD:first]]</span>, thank you for a good year at <span class="tok">[[HOME_ADDRESS]]</span>. Ahead of the March renewal, could we agree to cap the increase at 5%? I'm happy to sign for another twelve months. Kind regards.</div>
+        </div>
+      </div>
+      <div class="pane" aria-label="What you copy">
+        <div class="pane-label"><span>What you copy</span><span>On your device</span></div>
+        <div class="pane-body">
+          <div class="unmask-box" data-at="4">Dear <span class="swap" data-at="5"><span class="t tok">[[LANDLORD:first]]</span><span class="r">Rajesh</span></span>, thank you for a good year at <span class="swap" data-at="5"><span class="t tok">[[HOME_ADDRESS]]</span><span class="r">Flat 4B, 12 Park Road</span></span>. Ahead of the March renewal, could we agree to cap the increase at 5%? I'm happy to sign for another twelve months. Kind regards.</div>
+          <div class="demo-foot" data-at="5"><span class="fine">2 swaps · 0 leftover tokens</span><span class="copy-chip"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copied</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="demo-caption">
+      <p class="fine" id="demo-status" aria-live="polite" style="margin:0">Real values are swapped in locally. Now copy and send.</p>
+      <button type="button" class="btn sm" id="demo-replay">Replay</button>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-title">Three steps, and the real value never enters the chat</h2>
+    </div>
+    <ol class="grid c3 steps">
+      <li class="card"><h3>Save it in your vault</h3><p>In the maskbox dashboard, save <span class="tok">[[LANDLORD]]</span> → Rajesh Verma. The real value is encrypted in your browser before it is stored. Add a safe note the AI may read, like "prefers short, formal messages".</p></li>
+      <li class="card"><h3>Chat with the alias</h3><p>Ask ChatGPT, Claude or Cursor to "draft a note to <span class="tok">[[LANDLORD]]</span>". Through MCP, the assistant can look up the alias and its note. It never receives the name, because the MCP server cannot open the vault.</p></li>
+      <li class="card"><h3>Unmask on your device</h3><p>Paste the reply into Paste &amp; Unmask. Your browser swaps each token for the real value, highlights every swap, warns about leftover tokens and copies the result.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="threat-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Honest threat model</p>
+      <h2 id="threat-title">What maskbox can and can't do</h2>
+    </div>
+    <p class="big-quote">Once you type a real name or number into a chat, the model has seen it. maskbox only protects what you keep out of the chat.</p>
+    <div class="grid c2">
+      <div class="card box-ok">
+        <h3>It protects</h3>
+        <ul>
+          <li>Real values you enter in the dashboard. They are encrypted in your browser before they leave the page, and the server stores ciphertext.</li>
+          <li>Your vault from the AI side. The MCP server has no vault database mount, no decryption code and only read access to alias metadata. A test in the repo fails if that changes.</li>
+          <li>Your vault from AI edits. AI tools are read-only. A suggested note waits in Pending Review until you approve it.</li>
+          <li>Scope. A token for your <code>work</code> pack cannot read <code>health</code> or <code>family</code> aliases.</li>
+        </ul>
+      </div>
+      <div class="card box-warn">
+        <h3>It can't</h3>
+        <ul>
+          <li>Take back what you already typed or pasted into a chat.</li>
+          <li>Hide a story that is one of a kind. "The only female surgeon in our town" points to someone without a name. See <a href="learn/quasi-identifiers.html">quasi-identifiers</a>.</li>
+          <li>Catch everything. Scrubbing is pattern-based, so it can miss names and unusual formats. Glance before you send.</li>
+          <li>Reset a forgotten passphrase. No server has a copy of your key. Keep your recovery key safe.</li>
+          <li>Protect a device that is already compromised. If someone controls your browser, they can read what you unlock.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" aria-labelledby="features-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Features</p>
+      <h2 id="features-title">Built around what you actually need</h2>
+    </div>
+    <div class="grid c3">
+      <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-vault"/></svg></span><h3>Keep real values off AI servers</h3><ul>
+        <li>Encrypted vault: AES-256-GCM in the browser, with an Argon2id key from your passphrase.</li>
+        <li>Two separate databases. The AI side can only read the one without secrets.</li>
+        <li>Recovery key at setup, auto-lock after idle time.</li></ul></div>
+      <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-text"/></svg></span><h3>Get drafts that read naturally</h3><ul>
+        <li>Variants such as <span class="tok">[[LANDLORD:first]]</span> and <span class="tok">[[LANDLORD:full]]</span>.</li>
+        <li>Pronouns and a formal or casual style per alias.</li>
+        <li>Ratio mode turns two exact numbers into a safe label like "+18% fixed".</li></ul></div>
+      <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-scrub"/></svg></span><h3>Paste in, paste out</h3><ul>
+        <li>Paste &amp; Scrub swaps known names and common PII for tokens before you share text.</li>
+        <li>Paste &amp; Unmask swaps them back, tolerating case changes, smart quotes and possessives.</li>
+        <li>The ChatGPT app can hand a draft over in a <code>#fragment</code> link that never reaches a server.</li></ul></div>
+      <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>Stay in control</h3><ul>
+        <li>Packs (work, housing, family, job-hunt, health) with a scoped token per app.</li>
+        <li>Revoke one token, or Panic lock to cut off every assistant at once.</li>
+        <li>Burner contexts that expire after 24 hours, 7 days or 30 days.</li></ul></div>
+      <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-log"/></svg></span><h3>See what the AI saw</h3><ul>
+        <li>An audit log of every MCP call with the exact response.</li>
+        <li>Each entry is checked in your browser against your vault: "No real values" or "Real value found".</li>
+        <li>AI note suggestions wait for your approval.</li></ul></div>
+      <div class="card"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><h3>Know your exposure</h3><ul>
+        <li>A privacy overview with a 0–100 exposure score and plain reasons.</li>
+        <li>Safe notes are checked for emails, phones, IDs, amounts and your own real values.</li>
+        <li>Warnings when a note piles up details that could single someone out.</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="band who" aria-labelledby="who-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Who it's for</p>
+      <h2 id="who-title">For anyone who asks AI about real people</h2>
+      <p>You don't need to be technical to benefit, though today you do need to run it yourself. The setup guide walks you through it.</p>
+    </div>
+    <div class="grid c3">
+      <div class="card"><h3>Students</h3><p>Emails to professors, hostel disputes and scholarship forms without pasting your roll number or a classmate's name.</p><p class="ex"><span class="tok">[[PROFESSOR]]</span> <span class="tok">[[ROOMMATE]]</span></p></div>
+      <div class="card"><h3>Freelancers</h3><p>Proposals, invoices and tricky client replies, while the client's name and your rates stay in your vault.</p><p class="ex"><span class="tok">[[CLIENT_NORTH]]</span> <span class="tok">[[RATE_DELTA]]</span></p></div>
+      <div class="card"><h3>Job seekers</h3><p>Compare offers and plan a negotiation with ratios instead of exact salaries, in a burner context that expires.</p><p class="ex"><span class="tok">[[OFFER_A]]</span> <span class="tok">[[RECRUITER]]</span></p></div>
+      <div class="card"><h3>Anyone renting</h3><p>Renewal notes, repair requests and deposit disputes without your landlord's name or your address in chat history.</p><p class="ex"><span class="tok">[[LANDLORD]]</span> <span class="tok">[[HOME_ADDRESS]]</span></p></div>
+      <div class="card"><h3>Family and health matters</h3><p>Coordinate care for a parent or prepare questions for a doctor, with health aliases kept in their own pack.</p><p class="ex"><span class="tok">[[MOM]]</span> <span class="tok">[[CLINIC]]</span></p></div>
+      <div class="card"><h3>People who use more than one AI</h3><p>One vault feeds ChatGPT, Claude and Cursor, so your context isn't locked into one vendor's memory.</p><p class="ex"><span class="tok">[[BOSS]]</span> <span class="tok">[[TEAM_LEAD]]</span></p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" aria-labelledby="compare-title">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Compared with other approaches</p>
+      <h2 id="compare-title">Browser extensions, compliance tools and maskbox</h2>
+      <p>Each approach solves a different problem. This is how they differ for everyday use.</p>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-labelledby="compare-title">
+      <table>
+        <thead><tr><th scope="col">Approach</th><th scope="col">How you manage aliases</th><th scope="col">Works in mobile and desktop apps?</th><th scope="col">Keeps safe context between chats?</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Browser extensions</th><td>Extension popup or regex auto-scrub on the chat page</td><td>No, desktop browser only</td><td>Mostly per session</td></tr>
+          <tr><th scope="row">Compliance MCP servers</th><td>CLI flags, config files, local entity detection</td><td>Developer clients</td><td>No, built for document redaction</td></tr>
+          <tr class="us"><th scope="row">maskbox</th><td>Web dashboard you host, encrypted in the browser</td><td>Anywhere the MCP client runs</td><td>Yes: <span class="tok">[[LANDLORD]]</span> plus tone, pronouns and notes</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="faq-title">
+  <div class="wrap">
+    <div class="section-head"><p class="eyebrow">FAQ</p><h2 id="faq-title">Questions people ask</h2></div>
+    <div class="faq">
+      <details><summary>Does the AI ever see my real names?</summary><div><p>Not through maskbox. The MCP server that assistants talk to can only read alias tokens and safe notes, and it has no access to the encrypted vault. If you type a real name into the chat yourself, though, the AI has seen it. That is why maskbox gives you Paste &amp; Scrub.</p></div></details>
+      <details><summary>Is there a maskbox cloud or account?</summary><div><p>No. You run the dashboard and the MCP server yourself, on your computer or your own server. There is no sign-up and nothing is sent to the maskbox authors.</p></div></details>
+      <details><summary>What happens if I forget my passphrase?</summary><div><p>Use the recovery key you saved at setup. If you lose both, the vault cannot be opened by anyone, including you. That is the price of real end-to-end encryption. <a href="docs/backups-and-recovery.html">Backups &amp; recovery</a> explains how to stay safe.</p></div></details>
+      <details><summary>Does it work on my phone?</summary><div><p>The dashboard is a web app you can install on your phone, and ChatGPT shows maskbox cards in its mobile app. To unmask on a phone, the dashboard must be reachable from it, for example hosted over HTTPS on your own server. With the default <code>localhost</code> setup, use Copy draft and unmask on the computer running maskbox.</p></div></details>
+      <details><summary>Can the AI change my vault?</summary><div><p>No. Every tool is read-only except <code>propose_note</code>, which only adds a suggestion to your Pending Review list. Nothing changes until you approve it in the dashboard.</p></div></details>
+      <details><summary>Is the scrubber perfect?</summary><div><p>No. It finds values from your vault and common patterns such as emails, phone numbers, card numbers, Aadhaar, PAN, UPI handles, Indian vehicle numbers, IBANs and amounts. It can miss names it doesn't know and details that identify someone without being PII. Always glance at the result.</p></div></details>
+      <details><summary>Is a safe note really safe?</summary><div><p>Only if it doesn't single anyone out. maskbox warns when a note includes things like an exact date, a rare job title or an address, and blocks saving if a real value from your vault slipped in. A note like "prefers short, formal messages" is fine.</p></div></details>
+      <details><summary>Is maskbox in the ChatGPT app directory?</summary><div><p>Not yet. Today you add it in ChatGPT's developer mode, pointing at your own server. A public listing needs per-user OAuth, which is not built yet.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" aria-labelledby="promise-title">
+  <div class="wrap">
+    <div class="section-head"><p class="eyebrow">Our promise</p><h2 id="promise-title">Open code, no data business</h2></div>
+    <div class="grid c3">
+      <div class="card"><h3>Read every line</h3><p>The full source is on <a href="https://github.com/ayushagarwalhere/maskbox">GitHub</a>, including the test that fails if the MCP server ever gains access to the vault.</p></div>
+      <div class="card"><h3>Your data stays yours</h3><p>No ads, no analytics, no selling data. When you self-host, everything lives on your machine. Read the <a href="docs/privacy.html">privacy policy</a>.</p></div>
+      <div class="card"><h3>No lock-in</h3><p>Export an encrypted <code>.maskbox</code> backup at any time. One vault works with every MCP client.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band cta-band" aria-labelledby="cta-title">
+  <div class="wrap">
+    <h2 id="cta-title">Try it with the demo vault in a few minutes</h2>
+    <p>The demo vault is full of made-up people, so you can test scrubbing, unmasking and the audit log before you add anything real.</p>
+    <div class="actions">
+      <a class="btn primary" href="docs/getting-started.html">Run it locally</a>
+      <a class="btn" href="docs/chatgpt.html">Use with ChatGPT</a>
+    </div>
+  </div>
+</section>
+
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a><p class="note" style="margin-top:12px">A local-first alias vault for using AI without handing it your real names and numbers.</p></div>
+      <div><h2>Product</h2><ul><li><a href="docs/getting-started.html">Run it locally</a></li><li><a href="docs/chatgpt.html">Use with ChatGPT</a></li><li><a href="docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="docs/security.html">Security model</a></li></ul></div>
+      <div><h2>Learn</h2><ul><li><a href="learn/chat-history-and-memory.html">What AI chats keep</a></li><li><a href="learn/quasi-identifiers.html">Quasi-identifiers</a></li><li><a href="learn/everyday-tasks.html">Everyday tasks, safely</a></li><li><a href="learn/india-aadhaar-pan-upi.html">Aadhaar, PAN &amp; UPI</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/ayushagarwalhere/maskbox">Source on GitHub</a></li><li><a href="https://github.com/ayushagarwalhere/maskbox/issues">Report an issue</a></li><li><a href="docs/privacy.html">Privacy policy</a></li><li><a href="docs/troubleshooting.html">Troubleshooting</a></li></ul></div>
+    </div>
+    <p class="note">This website has no cookies, no analytics and no third-party requests. The only thing it stores is your light/dark choice, in your own browser.</p>
+  </div>
+</footer>
+</body>
+</html>

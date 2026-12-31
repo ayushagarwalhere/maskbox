@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting · maskbox</title>
+<meta name="description" content="Fixes for common maskbox problems: ChatGPT can&#x27;t connect, 421 errors, tokens refused, unmask button opens nothing, forgotten passphrase.">
+<link rel="canonical" href="https://ayushagarwalhere.github.io/maskbox/docs/troubleshooting.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="maskbox">
+<meta property="og:title" content="Troubleshooting · maskbox">
+<meta property="og:description" content="Fixes for common maskbox problems: ChatGPT can&#x27;t connect, 421 errors, tokens refused, unmask button opens nothing, forgotten passphrase.">
+<meta property="og:url" content="https://ayushagarwalhere.github.io/maskbox/docs/troubleshooting.html">
+<meta property="og:image" content="https://ayushagarwalhere.github.io/maskbox/assets/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<script>try{var t=localStorage.getItem("maskbox-site-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 12h1.5"/></symbol>
+<symbol id="i-unmask" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-scrub" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M15 15l5 5M20 15l-5 5"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a>
+    <nav class="nav" aria-label="Main">
+      <a href="../docs/index.html" aria-current="page">Docs</a>
+      <a href="../learn/index.html">Learn</a>
+      <a class="hide-sm" href="https://github.com/ayushagarwalhere/maskbox">GitHub</a>
+      <button type="button" class="theme-btn" aria-label="Switch theme" aria-pressed="false"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<div class="wrap page"><nav class="side" aria-label="Documentation"><h2>Documentation</h2><ul><li><a href="../docs/index.html">Overview</a></li><li><a href="../docs/getting-started.html">Getting started</a></li><li><a href="../docs/chatgpt.html">Using with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/packs-and-tokens.html">Packs &amp; scoped tokens</a></li><li><a href="../docs/scrub-and-unmask.html">Paste &amp; Scrub / Unmask</a></li><li><a href="../docs/burner-contexts.html">Burner contexts</a></li><li><a href="../docs/backups-and-recovery.html">Backups &amp; recovery</a></li><li><a href="../docs/security.html">Security model</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html" aria-current="page">Troubleshooting</a></li></ul></nav><article class="prose">
+<h1>Troubleshooting</h1>
+<p class="lede">Common problems and how to fix them.</p>
+<h3>ChatGPT says it can't reach the server, or you see HTTP 421</h3>
+<p>The MCP server's DNS-rebinding guard rejects unknown hosts. Restart it with <code>MASKBOX_ALLOWED_HOSTS=&lt;your tunnel host&gt;</code> (just the hostname, no <code>https://</code>). Quick tunnel hostnames change on every run, so update it each time.</p>
+<h3>"MCP access requires a maskbox token"</h3>
+<p>Once any token exists, every call needs one. Set <code>MASKBOX_MCP_TOKEN</code> for the server (stdio and ChatGPT), or send <code>Authorization: Bearer &lt;token&gt;</code> from HTTP clients.</p>
+<h3>"MCP token is unknown or revoked"</h3>
+<p>The token was revoked, Panic lock was used, or it was mistyped. Issue a new token in <em>Security &amp; MCP</em>.</p>
+<h3>ChatGPT doesn't show my new tools or widget changes</h3>
+<p>Use <strong>Refresh</strong> on the app in ChatGPT's settings. ChatGPT caches the widget by URI.</p>
+<h3>Claude Desktop or Cursor doesn't list maskbox</h3>
+<ul>
+<li>Check that the paths in the config exist on your machine; copy the config again from the dashboard.</li>
+<li>Use the full path to the Python that has <code>requirements.txt</code> installed (it needs <code>mcp&gt;=2.1</code>).</li>
+<li>Restart the app after editing its config.</li>
+</ul>
+<h3>An alias is missing from the AI's answers</h3>
+<p>Check that the token's packs include the alias's pack, and that the alias hasn't expired as a burner context.</p>
+<h3>"Unmask in maskbox" opens nothing</h3>
+<p>With the default <code>http://localhost:8000/</code>, the button only works in a browser on the computer running maskbox. Use <strong>Copy draft</strong> and paste into Paste &amp; Unmask, or host the dashboard over HTTPS and set <code>MASKBOX_DASHBOARD_URL</code>.</p>
+<h3>Unmask leaves some tokens unchanged</h3>
+<p>The AI made up a token that isn't in your vault, or the alias is in a different pack. maskbox lists leftover tokens and asks before copying. Fix them by hand, or add the alias.</p>
+<h3>I forgot my passphrase</h3>
+<p>Use your recovery key on the unlock screen. If you have neither, the vault can't be decrypted. See <a href="backups-and-recovery.html">Backups &amp; recovery</a>.</p>
+<h3>Paste buttons don't work</h3>
+<p>Browsers only allow clipboard access on <code>localhost</code> or HTTPS, and may ask for permission. Paste into the text box by hand if needed.</p>
+<h3>Still stuck?</h3>
+<p><a href="https://github.com/ayushagarwalhere/maskbox/issues">Open an issue</a>. Please never include real values from your vault.</p>
+<nav class="pager" aria-label="Previous and next page"><a href="../docs/privacy.html">&larr; Privacy policy</a><span></span></nav></article></div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a><p class="note" style="margin-top:12px">A local-first alias vault for using AI without handing it your real names and numbers.</p></div>
+      <div><h2>Product</h2><ul><li><a href="../docs/getting-started.html">Run it locally</a></li><li><a href="../docs/chatgpt.html">Use with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/security.html">Security model</a></li></ul></div>
+      <div><h2>Learn</h2><ul><li><a href="../learn/chat-history-and-memory.html">What AI chats keep</a></li><li><a href="../learn/quasi-identifiers.html">Quasi-identifiers</a></li><li><a href="../learn/everyday-tasks.html">Everyday tasks, safely</a></li><li><a href="../learn/india-aadhaar-pan-upi.html">Aadhaar, PAN &amp; UPI</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/ayushagarwalhere/maskbox">Source on GitHub</a></li><li><a href="https://github.com/ayushagarwalhere/maskbox/issues">Report an issue</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html">Troubleshooting</a></li></ul></div>
+    </div>
+    <p class="note">This website has no cookies, no analytics and no third-party requests. The only thing it stores is your light/dark choice, in your own browser.</p>
+  </div>
+</footer>
+</body>
+</html>

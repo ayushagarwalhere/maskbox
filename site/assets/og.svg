@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#0d1413"/>
+  <rect x="80" y="80" width="112" height="112" rx="26" fill="#0f766e"/>
+  <path d="M117 110h-10v52h10M165 110h10v52h-10" fill="none" stroke="#f0fdfa" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="141" cy="131" r="8" fill="#f0fdfa"/><path d="M141 139v13" stroke="#f0fdfa" stroke-width="7" stroke-linecap="round"/>
+  <text x="220" y="158" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="56" font-weight="700" fill="#e6edeb">maskbox</text>
+  <text x="80" y="300" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="58" font-weight="700" fill="#e6edeb">Let your AI know who is who,</text>
+  <text x="80" y="372" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="58" font-weight="700" fill="#5eead4">without telling it who they are.</text>
+  <rect x="80" y="440" width="330" height="64" rx="12" fill="#12302c"/>
+  <text x="104" y="483" font-family="Consolas, Menlo, monospace" font-size="32" fill="#5eead4">[[LANDLORD]]</text>
+  <text x="432" y="483" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="30" fill="#9aa7a3">Real names stay encrypted on your device.</text>
+</svg>

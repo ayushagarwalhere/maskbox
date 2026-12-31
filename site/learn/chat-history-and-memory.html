@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What AI chat history and memory keep · maskbox</title>
+<meta name="description" content="A plain-English guide to what ChatGPT, Claude and Gemini keep from your chats: history, saved memories, temporary chats, deletion and training settings.">
+<link rel="canonical" href="https://ayushagarwalhere.github.io/maskbox/learn/chat-history-and-memory.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="maskbox">
+<meta property="og:title" content="What AI chat history and memory keep · maskbox">
+<meta property="og:description" content="A plain-English guide to what ChatGPT, Claude and Gemini keep from your chats: history, saved memories, temporary chats, deletion and training settings.">
+<meta property="og:url" content="https://ayushagarwalhere.github.io/maskbox/learn/chat-history-and-memory.html">
+<meta property="og:image" content="https://ayushagarwalhere.github.io/maskbox/assets/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<script>try{var t=localStorage.getItem("maskbox-site-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 12h1.5"/></symbol>
+<symbol id="i-unmask" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-scrub" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M15 15l5 5M20 15l-5 5"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a>
+    <nav class="nav" aria-label="Main">
+      <a href="../docs/index.html">Docs</a>
+      <a href="../learn/index.html" aria-current="page">Learn</a>
+      <a class="hide-sm" href="https://github.com/ayushagarwalhere/maskbox">GitHub</a>
+      <button type="button" class="theme-btn" aria-label="Switch theme" aria-pressed="false"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<div class="wrap page"><nav class="side" aria-label="Learn"><h2>Learn</h2><ul><li><a href="../learn/index.html">All explainers</a></li><li><a href="../learn/chat-history-and-memory.html" aria-current="page">What AI chats keep</a></li><li><a href="../learn/quasi-identifiers.html">Quasi-identifiers</a></li><li><a href="../learn/secrets-in-chats.html">Secrets in chats</a></li><li><a href="../learn/everyday-tasks.html">Everyday tasks, safely</a></li><li><a href="../learn/india-aadhaar-pan-upi.html">Aadhaar, PAN &amp; UPI</a></li></ul></nav><article class="prose">
+<h1>What AI chat history and memory keep</h1>
+<p class="lede">When you chat with an AI assistant, what you type is usually kept in more than one place. Knowing where helps you decide what to share.</p>
+<h2>Three different things</h2>
+<ul>
+<li><strong>Chat history</strong> is the list of past conversations in your account. It stays until you delete it.</li>
+<li><strong>Memory</strong> is separate. ChatGPT can keep "saved memories", details you ask it to remember or that it saves as useful, and can also draw on past chats to personalise answers.<sup><a href="#s1">1</a></sup></li>
+<li><strong>Training and review</strong> are about whether the provider may use or read conversations to improve its systems, which depends on your settings and the provider.</li>
+</ul>
+<h2>Deleting isn't always one step</h2>
+<p>In ChatGPT, deleting a chat doesn't necessarily delete a saved memory that came from it; you delete memories separately in Settings → Personalization. OpenAI says it may keep logs of deleted saved memories for up to 30 days.<sup><a href="#s1">1</a></sup></p>
+<p>Anthropic says deleted Claude conversations leave your history right away and are deleted from its back-end storage within 30 days. If you allow chats to be used to improve Claude, it may keep that data in de-identified form for up to five years in training pipelines.<sup><a href="#s3">3</a></sup></p>
+<h2>Temporary chats help, but aren't instant</h2>
+<p>ChatGPT's temporary chats don't create or update memories, but OpenAI may keep a copy for up to 30 days for safety purposes.<sup><a href="#s1">1</a>,<a href="#s2">2</a></sup></p>
+<h2>People may read some chats</h2>
+<p>Google says a subset of Gemini chats are reviewed by human reviewers, that reviewed chats can be kept for up to three years, and asks you not to enter confidential information you wouldn't want a reviewer to see.<sup><a href="#s4">4</a></sup></p>
+<h2>What this means for you</h2>
+<ul>
+<li>Treat a chat like an email to a company: fine for most things, not for secrets.</li>
+<li>Check your memory and training settings once. They are worth a two-minute look.</li>
+<li>Keep the details that matter, like names, numbers and addresses, out of the chat in the first place. That's what aliases like <span class="tok">[[LANDLORD]]</span> are for.</li>
+</ul>
+<h2>Sources</h2>
+<ol class="sources">
+<li id="s1"><a href="https://help.openai.com/en/articles/8590148-memory-faq" rel="noopener">OpenAI Help Center, “Memory FAQ”</a></li>
+<li id="s2"><a href="https://help.openai.com/en/articles/8914046-temporary-chat-faq" rel="noopener">OpenAI Help Center, “Temporary Chat FAQ”</a></li>
+<li id="s3"><a href="https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data" rel="noopener">Anthropic Privacy Center, “How long do you store my data?”</a></li>
+<li id="s4"><a href="https://support.google.com/gemini/answer/13594961" rel="noopener">Google, “Gemini Apps Privacy Hub”</a></li>
+</ol>
+<p class="updated">Checked 1 January 2027. Providers change their settings and policies often, so check the linked pages for the current wording.</p>
+<nav class="pager" aria-label="Previous and next page"><a href="../learn/index.html">&larr; All explainers</a><a href="../learn/quasi-identifiers.html">Quasi-identifiers &rarr;</a></nav></article></div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a><p class="note" style="margin-top:12px">A local-first alias vault for using AI without handing it your real names and numbers.</p></div>
+      <div><h2>Product</h2><ul><li><a href="../docs/getting-started.html">Run it locally</a></li><li><a href="../docs/chatgpt.html">Use with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/security.html">Security model</a></li></ul></div>
+      <div><h2>Learn</h2><ul><li><a href="../learn/chat-history-and-memory.html">What AI chats keep</a></li><li><a href="../learn/quasi-identifiers.html">Quasi-identifiers</a></li><li><a href="../learn/everyday-tasks.html">Everyday tasks, safely</a></li><li><a href="../learn/india-aadhaar-pan-upi.html">Aadhaar, PAN &amp; UPI</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/ayushagarwalhere/maskbox">Source on GitHub</a></li><li><a href="https://github.com/ayushagarwalhere/maskbox/issues">Report an issue</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html">Troubleshooting</a></li></ul></div>
+    </div>
+    <p class="note">This website has no cookies, no analytics and no third-party requests. The only thing it stores is your light/dark choice, in your own browser.</p>
+  </div>
+</footer>
+</body>
+</html>

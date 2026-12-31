@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using with ChatGPT · maskbox</title>
+<meta name="description" content="Add maskbox to ChatGPT as an Apps SDK app in developer mode, with a pack-scoped token and an HTTPS tunnel.">
+<link rel="canonical" href="https://ayushagarwalhere.github.io/maskbox/docs/chatgpt.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="maskbox">
+<meta property="og:title" content="Using with ChatGPT · maskbox">
+<meta property="og:description" content="Add maskbox to ChatGPT as an Apps SDK app in developer mode, with a pack-scoped token and an HTTPS tunnel.">
+<meta property="og:url" content="https://ayushagarwalhere.github.io/maskbox/docs/chatgpt.html">
+<meta property="og:image" content="https://ayushagarwalhere.github.io/maskbox/assets/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<script>try{var t=localStorage.getItem("maskbox-site-theme")}catch(e){}document.documentElement.dataset.theme=t||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")</script>
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/></symbol>
+<symbol id="i-vault" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5V7M15.5 12H17M7 12h1.5"/></symbol>
+<symbol id="i-unmask" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-scrub" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M15 15l5 5M20 15l-5 5"/></symbol>
+<symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a>
+    <nav class="nav" aria-label="Main">
+      <a href="../docs/index.html" aria-current="page">Docs</a>
+      <a href="../learn/index.html">Learn</a>
+      <a class="hide-sm" href="https://github.com/ayushagarwalhere/maskbox">GitHub</a>
+      <button type="button" class="theme-btn" aria-label="Switch theme" aria-pressed="false"><svg class="i sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="i moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </nav>
+  </div>
+</header>
+<main id="main">
+<div class="wrap page"><nav class="side" aria-label="Documentation"><h2>Documentation</h2><ul><li><a href="../docs/index.html">Overview</a></li><li><a href="../docs/getting-started.html">Getting started</a></li><li><a href="../docs/chatgpt.html" aria-current="page">Using with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/packs-and-tokens.html">Packs &amp; scoped tokens</a></li><li><a href="../docs/scrub-and-unmask.html">Paste &amp; Scrub / Unmask</a></li><li><a href="../docs/burner-contexts.html">Burner contexts</a></li><li><a href="../docs/backups-and-recovery.html">Backups &amp; recovery</a></li><li><a href="../docs/security.html">Security model</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html">Troubleshooting</a></li></ul></nav><article class="prose">
+<h1>Using with ChatGPT</h1>
+<p class="lede">maskbox's MCP server doubles as a ChatGPT app built on the OpenAI Apps SDK. ChatGPT reads your alias tokens and safe notes and shows them as small cards. Real values never leave the vault.</p>
+<div class="callout info"><p>Today maskbox works in ChatGPT's <strong>developer mode</strong>, pointing at a server you run. It is not in the public app directory: that needs per-user OAuth, which isn't built yet.</p></div>
+<h2>1. Start the HTTP server</h2>
+<pre><code>uvicorn vault_api.main:app --port 8000
+python mcp_server/server.py --transport streamable-http --port 8001</code></pre>
+<h2>2. Issue a narrow token</h2>
+<p>In the dashboard, open <em>Security &amp; MCP</em> and issue a token for only the packs ChatGPT needs, for example just <code>housing</code>. Only a SHA-256 hash of the token is stored.</p>
+<h2>3. Expose it over HTTPS</h2>
+<p>ChatGPT needs a public HTTPS URL. Use a tunnel:</p>
+<pre><code>ngrok http 8001
+# or
+cloudflared tunnel --url http://localhost:8001</code></pre>
+<p>Restart the MCP server with the tunnel's hostname allowed and your token set:</p>
+<pre><code>MASKBOX_ALLOWED_HOSTS=abc123.ngrok-free.app \
+MASKBOX_MCP_TOKEN=mbx_... \
+python mcp_server/server.py --transport streamable-http --port 8001</code></pre>
+<p>Without <code>MASKBOX_ALLOWED_HOSTS</code>, the server's DNS-rebinding guard answers 421 to tunnel traffic. With Docker, put both variables in a <code>.env</code> file next to <code>docker-compose.yml</code>.</p>
+<h2>4. Add the app in ChatGPT</h2>
+<p>Menu names in ChatGPT change often. At the time of writing:</p>
+<ol>
+<li>Turn on <strong>Settings → Apps → Advanced settings → Developer mode</strong>.</li>
+<li>Create an app named <code>maskbox</code> with the URL <code>https://&lt;your-tunnel&gt;/mcp</code> and <strong>No authentication</strong>.</li>
+<li>Check that all tools except <code>propose_note</code> show as read-only.</li>
+<li>In a new chat, open the <strong>+</strong> menu, choose Developer mode and enable maskbox.</li>
+</ol>
+<h2>Why no authentication in ChatGPT?</h2>
+<p>ChatGPT can't send custom API keys or bearer tokens to an app; it supports OAuth or no auth. So the server uses <code>MASKBOX_MCP_TOKEN</code> as its token. Anyone who learns your tunnel URL can read those packs' safe metadata (never real values). To limit that:</p>
+<ul>
+<li>use a narrow pack token,</li>
+<li>keep the tunnel URL private and stop the tunnel when you're done,</li>
+<li>prefer ChatGPT's Secure MCP Tunnel option where it is available,</li>
+<li>revoke the token in the dashboard to cut access at once.</li>
+</ul>
+<h2>The tools</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><code>list_aliases</code></td><td>Active aliases with safe notes, pronouns, style and variants. Hides expired burner contexts.</td></tr>
+<tr><td><code>get_alias_context</code></td><td>One alias and the exact tokens the model may write, such as <span class="tok">[[LANDLORD:first]]</span>.</td></tr>
+<tr><td><code>draft_with_aliases</code></td><td>Drafting rules, or a check of a finished draft with an <strong>Unmask in maskbox</strong> button.</td></tr>
+<tr><td><code>privacy_check</code></td><td>Flags emails, phones, cards, Aadhaar, PAN, UPI and more in text, and returns a scrubbed copy. Never echoes what it matched.</td></tr>
+<tr><td><code>search_context</code></td><td>Keyword search over tokens, notes, tags and ratio labels.</td></tr>
+<tr><td><code>list_packs</code></td><td>Packs this connection may read.</td></tr>
+<tr><td><code>propose_note</code></td><td>Queues a note suggestion for your review. Never writes the alias database.</td></tr>
+</tbody></table></div>
+<p>Text you typed into ChatGPT has already been seen by the model, so <code>privacy_check</code> is a check before you reuse or forward it, not a shield.</p>
+<h2>Unmask in maskbox</h2>
+<p>The draft card's button opens your dashboard at <code>#draft=...</code>. The draft travels only in the URL fragment, which browsers never send to a server, and the dashboard removes it from the address bar and history once it's read. After you unlock, Paste &amp; Unmask opens with the draft filled in.</p>
+<p>With the default <code>http://localhost:8000/</code>, the button only works in a browser on the computer running maskbox. On a phone, use <strong>Copy draft</strong>, or host the dashboard over HTTPS and set <code>MASKBOX_DASHBOARD_URL</code>.</p>
+<h2>Try these prompts</h2>
+<ul>
+<li>"Show my maskbox aliases for the housing pack."</li>
+<li>"Draft a firm but polite message to [[LANDLORD]] asking to cap the renewal at 5%, then give me the unmask button."</li>
+<li>"Check this before I forward it: call me on +1 415 555 0134."</li>
+</ul>
+<p>Full reference: <a href="https://github.com/ayushagarwalhere/maskbox/blob/main/docs/CHATGPT-APP.md">docs/CHATGPT-APP.md</a>.</p>
+<nav class="pager" aria-label="Previous and next page"><a href="../docs/getting-started.html">&larr; Getting started</a><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor &rarr;</a></nav></article></div>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="cols">
+      <div><a class="brand" href="../index.html"><span class="brand-mark" aria-hidden="true">[[ ]]</span>maskbox</a><p class="note" style="margin-top:12px">A local-first alias vault for using AI without handing it your real names and numbers.</p></div>
+      <div><h2>Product</h2><ul><li><a href="../docs/getting-started.html">Run it locally</a></li><li><a href="../docs/chatgpt.html">Use with ChatGPT</a></li><li><a href="../docs/claude-cursor.html">Claude Desktop &amp; Cursor</a></li><li><a href="../docs/security.html">Security model</a></li></ul></div>
+      <div><h2>Learn</h2><ul><li><a href="../learn/chat-history-and-memory.html">What AI chats keep</a></li><li><a href="../learn/quasi-identifiers.html">Quasi-identifiers</a></li><li><a href="../learn/everyday-tasks.html">Everyday tasks, safely</a></li><li><a href="../learn/india-aadhaar-pan-upi.html">Aadhaar, PAN &amp; UPI</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/ayushagarwalhere/maskbox">Source on GitHub</a></li><li><a href="https://github.com/ayushagarwalhere/maskbox/issues">Report an issue</a></li><li><a href="../docs/privacy.html">Privacy policy</a></li><li><a href="../docs/troubleshooting.html">Troubleshooting</a></li></ul></div>
+    </div>
+    <p class="note">This website has no cookies, no analytics and no third-party requests. The only thing it stores is your light/dark choice, in your own browser.</p>
+  </div>
+</footer>
+</body>
+</html>
