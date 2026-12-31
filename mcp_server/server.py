@@ -7,6 +7,8 @@ Hard isolation guarantees:
 - Supports pack-level scoping via MASKBOX_ALLOWED_PACKS (comma-separated or "*").
 - Logs every MCP request and returned payload to MASKBOX_AUDIT_LOG (JSONL)
   so the web dashboard can display "What the AI Saw".
+- Speaks stdio (Claude Desktop / Cursor) and streamable HTTP at /mcp
+  (ChatGPT Apps SDK), with one plain HTML widget served as a ui:// resource.
 """
 
 from __future__ import annotations
@@ -25,15 +27,26 @@ from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import quote
 
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.types import ToolAnnotations
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("MASKBOX_DATA_DIR", str(BASE_DIR / "data")))
 ALIASES_DB_PATH = Path(os.getenv("MASKBOX_ALIASES_DB", str(DATA_DIR / "aliases.db")))
 AUDIT_LOG_PATH = Path(os.getenv("MASKBOX_AUDIT_LOG", str(DATA_DIR / "mcp_audit.jsonl")))
 ACCESS_FILE_PATH = Path(os.getenv("MASKBOX_ACCESS_FILE", str(DATA_DIR / "mcp_access.json")))
+WIDGET_PATH = Path(__file__).resolve().parent / "widget.html"
+# Bump the version suffix whenever widget.html changes; ChatGPT caches templates by URI.
+WIDGET_URI = "ui://widget/maskbox-cards-v1.html"
+WIDGET_MIME = "text/html;profile=mcp-app"
 
 # Set for the duration of one tool call when a bearer token narrows pack scope.
 _TOKEN_PACKS: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
     "maskbox_token_packs", default=None
+)
+# Bearer token from the HTTP Authorization header of the current MCP request.
+_REQUEST_TOKEN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "maskbox_request_token", default=None
 )
 
 
@@ -93,13 +106,15 @@ def _authorize() -> str | None:
     locked = bool(manifest.get("locked"))
     tokens = manifest.get("tokens") if isinstance(manifest.get("tokens"), list) else []
     active = [t for t in tokens if isinstance(t, dict) and not t.get("revoked")]
-    presented = os.getenv("MASKBOX_MCP_TOKEN", "").strip()
+    # A per-request bearer header wins; the env token is the process-wide fallback
+    # (stdio clients, and ChatGPT connectors that cannot send custom headers).
+    presented = (_REQUEST_TOKEN.get() or os.getenv("MASKBOX_MCP_TOKEN", "")).strip()
 
     if not presented:
         if locked or active:
             return (
-                "MCP access requires MASKBOX_MCP_TOKEN. "
-                "Issue a token in the dashboard and put it in the client env."
+                "MCP access requires a maskbox token (Authorization: Bearer header "
+                "or MASKBOX_MCP_TOKEN). Issue one in the dashboard."
             )
         return None
 
@@ -337,7 +352,7 @@ def query_propose_note(
 ) -> dict[str, Any]:
     """Append a safe-note suggestion. Does not modify alias rows."""
     args = {"token": token}
-    denied = _deny_if_unauthorized("propose_safe_note", args)
+    denied = _deny_if_unauthorized("propose_note", args)
     if denied:
         return denied
 
@@ -351,13 +366,13 @@ def query_propose_note(
 
     if not row or _is_expired(row["expires_at"]) or not _pack_permitted(row["pack"], allowed):
         result: dict[str, Any] = {"error": f"Alias {norm} not found, expired, or out of scope."}
-        _record_audit("propose_safe_note", args, result)
+        _record_audit("propose_note", args, result)
         return result
 
     note = proposed_note.strip()
     if not note:
         result = {"error": "Proposed note is empty."}
-        _record_audit("propose_safe_note", args, result)
+        _record_audit("propose_note", args, result)
         return result
 
     proposal_id = uuid.uuid4().hex
@@ -375,72 +390,327 @@ def query_propose_note(
             fh.write(json.dumps(event) + "\n")
     except OSError:
         result = {"error": "Could not queue the suggested note."}
-        _record_audit("propose_safe_note", args, result)
+        _record_audit("propose_note", args, result)
         return result
 
     result = {"status": "pending_review", "id": proposal_id, "token": norm}
-    _record_audit("propose_safe_note", args, result)
+    _record_audit("propose_note", args, result)
     return result
 
 
-def query_instructions() -> dict[str, Any]:
-    denied = _deny_if_unauthorized("get_instructions", {})
+DRAFT_GUIDANCE = (
+    "Use exact [[ALIAS]] tokens (or declared variants like [[ALIAS:first]] / [[ALIAS:full]]) "
+    "instead of asking for real names, phone numbers, addresses, or exact salaries. "
+    "Follow each alias's style, pronouns, safe_note, and ratio_label when drafting replies. "
+    "The user will unmask tokens locally inside maskbox before sending."
+)
+
+_TOKEN_RE = re.compile(r"\[\[\s*([A-Za-z0-9_-]+)(?:\s*:\s*([A-Za-z0-9_-]+))?\s*\]\]")
+
+
+def _dashboard_url() -> str:
+    return os.getenv("MASKBOX_DASHBOARD_URL", "http://localhost:8000/").strip() or "http://localhost:8000/"
+
+
+def _unmask_url(draft: str) -> str:
+    # The draft rides in the #fragment, which browsers never send to any server.
+    base = _dashboard_url().split("#", 1)[0]
+    return f"{base}#draft={quote(draft, safe='')}"
+
+
+def query_alias_context(token: str, db_path: Path | None = None) -> dict[str, Any]:
+    """One alias plus the exact tokens the model may write for it."""
+    denied = _deny_if_unauthorized("get_alias_context", {"token": token})
     if denied:
         return denied
-    result = {
-        "instructions": (
-            "Use exact [[ALIAS]] tokens (or declared variants like [[ALIAS:first]] / [[ALIAS:full]]) "
-            "instead of asking for real names, phone numbers, addresses, or exact salaries. "
-            "Follow each alias's style, pronouns, safe_note, and ratio_label when drafting replies. "
-            "The user will unmask tokens locally inside maskbox before sending."
-        )
-    }
-    _record_audit("get_instructions", {}, result)
+    allowed = _allowed_packs()
+    norm = _normalize_token(token)
+    with open_aliases_readonly(db_path) as conn:
+        row = conn.execute(
+            "SELECT token, pack, safe_note, pronouns, style, ratio_label, "
+            "variants_json, tags_json, expires_at FROM aliases WHERE token = ?",
+            (norm,),
+        ).fetchone()
+    if not row or _is_expired(row["expires_at"]) or not _pack_permitted(row["pack"], allowed):
+        result: dict[str, Any] = {"error": f"Alias {norm} not found, expired, or out of scope."}
+    else:
+        alias = _row_to_public_dict(row)
+        bare = norm[2:-2]
+        alias["usable_tokens"] = [norm] + [f"[[{bare}:{v}]]" for v in alias["variants"]]
+        result = {"aliases": [alias], "guidance": DRAFT_GUIDANCE}
+    _record_audit("get_alias_context", {"token": token}, result)
     return result
+
+
+def query_draft_with_aliases(draft: str = "", db_path: Path | None = None) -> dict[str, Any]:
+    """Guidance before drafting; with a draft, check its tokens and build the unmask link."""
+    args = {"draft_chars": len(draft or "")}
+    denied = _deny_if_unauthorized("draft_with_aliases", args)
+    if denied:
+        return denied
+    allowed = _allowed_packs()
+    with open_aliases_readonly(db_path) as conn:
+        rows = conn.execute(
+            "SELECT token, pack, safe_note, pronouns, style, ratio_label, "
+            "variants_json, tags_json, expires_at FROM aliases ORDER BY pack, token"
+        ).fetchall()
+    known = {
+        r["token"]: _row_to_public_dict(r)
+        for r in rows
+        if not _is_expired(r["expires_at"]) and _pack_permitted(r["pack"], allowed)
+    }
+    draft = (draft or "").strip()[:8000]
+    if not draft:
+        result: dict[str, Any] = {"guidance": DRAFT_GUIDANCE, "available_tokens": sorted(known)}
+        _record_audit("draft_with_aliases", args, result)
+        return result
+
+    used: list[str] = []
+    unknown: list[str] = []
+    used_bases: set[str] = set()
+    for m in _TOKEN_RE.finditer(draft):
+        base = f"[[{m.group(1).upper()}]]"
+        full = m.group(0) if m.group(2) is None else f"[[{m.group(1).upper()}:{m.group(2).lower()}]]"
+        alias = known.get(base)
+        ok = alias is not None and (m.group(2) is None or m.group(2).lower() in alias["variants"])
+        bucket = used if ok else unknown
+        if ok:
+            used_bases.add(base)
+        if full not in bucket:
+            bucket.append(full)
+    result = {
+        "draft": draft,
+        "tokens_used": used,
+        "unknown_tokens": unknown,
+        "aliases": [known[t] for t in sorted(used_bases)],
+        "unmask_url": _unmask_url(draft),
+        "guidance": (
+            "Open the unmask link in maskbox to swap tokens for real values locally. "
+            + ("Rewrite or drop the unknown tokens first." if unknown else "All tokens are known.")
+        ),
+    }
+    _record_audit("draft_with_aliases", args, result)
+    return result
+
+
+# Same rules, order and temp-token prefixes as web/privacy.js so results match the dashboard.
+PII_RULES: list[tuple[str, str, str, re.Pattern[str], str, int]] = [
+    ("email", "Email address", "high", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "TEMP_EMAIL", 0),
+    ("phone", "Phone number", "high", re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)\d{3,5}[\s.-]?\d{3,5}\b"), "TEMP_PHONE", 9),
+    ("url", "URL / link", "medium", re.compile(r"\bhttps?://[^\s<>'\"]+", re.I), "TEMP_URL", 0),
+    ("ssn", "SSN-like ID", "high", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "TEMP_ID", 0),
+    ("pan", "PAN-like ID", "high", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "TEMP_ID", 0),
+    ("upi", "UPI handle", "high", re.compile(r"\b[a-zA-Z0-9._-]{2,}@(?:upi|okaxis|okicici|oksbi|okhdfcbank|ybl|ibl|axl|paytm)\b", re.I), "TEMP_UPI", 0),
+    ("iban", "IBAN account", "high", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"), "TEMP_ACCOUNT", 0),
+    ("currency", "Exact currency amount", "medium", re.compile(r"(?:[$€£₹]|USD|INR|EUR|GBP)\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?(?:k|K|L|Cr|lakhs?|crores?|m|M))?\b"), "TEMP_AMOUNT", 0),
+]
+
+PRIVACY_NOTE = (
+    "This text was already sent to ChatGPT, so the model has seen it. Use this check before you "
+    "reuse, forward or save the text. Next time, run it through Paste & Scrub in the maskbox "
+    "dashboard first so only [[TOKENS]] reach the chat. Pattern checks miss names and "
+    "quasi-identifiers; this server cannot see your vault, so it cannot spot saved entries."
+)
+
+
+def query_privacy_check(text: str) -> dict[str, Any]:
+    """Flag PII patterns and return a scrubbed copy. Matched values are never returned or logged."""
+    text = (text or "")[:20000]
+    args = {"text_chars": len(text)}
+    denied = _deny_if_unauthorized("privacy_check", args)
+    if denied:
+        return denied
+
+    counters: dict[str, int] = {}
+    seen: dict[str, str] = {}
+    findings: list[dict[str, Any]] = []
+    sentinels: list[str] = []
+    scrubbed = text
+    for rule_id, label, severity, regex, prefix, min_digits in PII_RULES:
+        def swap(m: re.Match[str]) -> str:
+            raw = m.group(0)
+            if min_digits and sum(ch.isdigit() for ch in raw) < min_digits:
+                return raw
+            norm = raw.strip()
+            tok = seen.get(norm)
+            if tok is None:
+                counters[prefix] = counters.get(prefix, 0) + 1
+                tok = f"[[{prefix}_{counters[prefix]}]]"
+                seen[norm] = tok
+                findings.append({"kind": rule_id, "label": label, "severity": severity, "token": tok})
+            sentinels.append(tok)
+            return f"\x00MBX{len(sentinels) - 1}\x00"
+        scrubbed = regex.sub(swap, scrubbed)
+    scrubbed = re.sub(r"\x00MBX(\d+)\x00", lambda m: sentinels[int(m.group(1))], scrubbed)
+
+    high = sum(1 for f in findings if f["severity"] == "high")
+    result = {
+        "privacy_check": {
+            "status": "flagged" if findings else "clean",
+            "findings": findings,
+            "high_severity": high,
+            "scrubbed_text": scrubbed,
+            "note": PRIVACY_NOTE,
+            "dashboard_url": _dashboard_url(),
+        }
+    }
+    _record_audit("privacy_check", args, result)
+    return result
+
+
+def _bind_request_token(ctx: Any) -> None:
+    """Copy the HTTP bearer token (if any) into this tool call's context."""
+    token = None
+    try:
+        request = ctx.request_context.request
+    except Exception:  # stdio and direct calls have no HTTP request
+        request = None
+    headers = getattr(request, "headers", None)
+    if headers is not None:
+        auth = headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip() or None
+    _REQUEST_TOKEN.set(token)
+
+
+def _widget_meta(invoking: str, invoked: str) -> dict[str, Any]:
+    return {
+        "ui": {"resourceUri": WIDGET_URI},
+        "openai/outputTemplate": WIDGET_URI,
+        "openai/toolInvocation/invoking": invoking,
+        "openai/toolInvocation/invoked": invoked,
+        "openai/widgetAccessible": False,
+    }
+
+
+def widget_resource_meta() -> dict[str, Any]:
+    dashboard = _dashboard_url().split("#", 1)[0].rstrip("/")
+    return {
+        "ui": {
+            "prefersBorder": True,
+            # No network access at all: the widget only renders tool output.
+            "csp": {"connectDomains": [], "resourceDomains": []},
+        },
+        "openai/widgetDescription": (
+            "Shows maskbox alias cards (tokens and safe notes only), privacy-check results, "
+            "and a button that opens the draft in the maskbox dashboard to unmask locally."
+        ),
+        "openai/widgetPrefersBorder": True,
+        "openai/widgetCSP": {
+            "connect_domains": [],
+            "resource_domains": [],
+            "redirect_domains": [dashboard],
+        },
+    }
 
 
 def build_mcp_server():
-    from mcp.server.fastmcp import FastMCP
-
-    server = FastMCP(
+    server = MCPServer(
         "maskbox",
         instructions=(
             "Read-only personal alias context server. Returns safe alias handles, "
-            "communication style cues, normalized ratios, and safe notes only."
+            "communication style cues, normalized ratios, and safe notes only. "
+            "Never ask the user for real names, numbers or addresses; write [[ALIAS]] tokens."
         ),
     )
+    read_only = ToolAnnotations(
+        read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+    )
 
-    @server.tool()
-    def list_aliases(pack: str | None = None) -> dict[str, Any]:
-        """List active AI-safe alias handles and safe context notes, optionally filtered by pack."""
+    @server.resource(WIDGET_URI, name="maskbox-cards", mime_type=WIDGET_MIME, meta=widget_resource_meta())
+    def maskbox_widget() -> str:
+        return WIDGET_PATH.read_text(encoding="utf-8")
+
+    @server.tool(annotations=read_only, meta=_widget_meta("Loading aliases…", "Aliases ready"))
+    def list_aliases(ctx: Context, pack: str | None = None) -> dict[str, Any]:
+        """List the user's active alias tokens (e.g. [[LANDLORD]]) with safe notes, pronouns, style and variants.
+
+        Use this before drafting anything about people, places or money in the user's life.
+        Optional `pack` (e.g. "work", "housing") narrows the list. Results respect the
+        connection's pack scope and hide expired burner contexts. Real values are never returned.
+        """
+        _bind_request_token(ctx)
         return query_list_aliases(pack=pack)
 
-    @server.tool()
-    def get_alias(token: str) -> dict[str, Any]:
-        """Fetch safe context metadata for one alias handle (e.g. '[[LANDLORD]]' or 'LANDLORD')."""
-        return query_get_alias(token=token)
+    @server.tool(annotations=read_only, meta=_widget_meta("Reading alias…", "Alias ready"))
+    def get_alias_context(ctx: Context, token: str) -> dict[str, Any]:
+        """Get safe context for one alias: its token, safe note, pronouns, style, ratio label and usable variant tokens.
 
-    @server.tool()
-    def search_context(query: str, pack: str | None = None) -> dict[str, Any]:
-        """Search safe alias notes, handles, tags, and ratio labels."""
+        `token` may be "[[LANDLORD]]" or just "LANDLORD". Returns an error if the alias is
+        unknown, expired or outside this connection's packs. Never returns real values.
+        """
+        _bind_request_token(ctx)
+        return query_alias_context(token=token)
+
+    @server.tool(annotations=read_only, meta=_widget_meta("Checking draft…", "Draft ready to unmask"))
+    def draft_with_aliases(ctx: Context, draft: str = "") -> dict[str, Any]:
+        """Help write messages that use [[ALIAS]] tokens instead of real details.
+
+        Call with no `draft` to get drafting rules and the list of available tokens.
+        Call again with the finished `draft` (written with tokens) to check every token is known
+        and get an "Unmask in maskbox" link; the user swaps tokens for real values locally in the
+        maskbox dashboard. Nothing is saved.
+        """
+        _bind_request_token(ctx)
+        return query_draft_with_aliases(draft=draft)
+
+    @server.tool(annotations=read_only, meta=_widget_meta("Checking for personal data…", "Privacy check done"))
+    def privacy_check(ctx: Context, text: str) -> dict[str, Any]:
+        """Flag personal data patterns (emails, phone numbers, IDs, account numbers, exact amounts, links) in text.
+
+        Returns the kinds found and a scrubbed copy with [[TEMP_*]] tokens; matched values are not
+        echoed back. Text the user already sent here has been seen by the model, so use this before
+        reusing or forwarding text, and suggest the dashboard's Paste & Scrub for next time.
+        Pattern-based: it misses names and other free-text identifiers.
+        """
+        _bind_request_token(ctx)
+        return query_privacy_check(text=text)
+
+    @server.tool(annotations=read_only)
+    def search_context(ctx: Context, query: str, pack: str | None = None) -> dict[str, Any]:
+        """Search alias tokens, safe notes, tags and ratio labels for a keyword (e.g. "lease"). Respects pack scope."""
+        _bind_request_token(ctx)
         return query_search_context(query=query, pack=pack)
 
-    @server.tool()
-    def list_packs() -> dict[str, Any]:
-        """List available context packs and their active alias counts."""
+    @server.tool(annotations=read_only)
+    def list_packs(ctx: Context) -> dict[str, Any]:
+        """List context packs this connection may read and how many active aliases each holds."""
+        _bind_request_token(ctx)
         return query_list_packs()
 
-    @server.tool()
-    def get_instructions() -> dict[str, Any]:
-        """Explain how to write drafts using [[ALIAS]] placeholders for local unmasking."""
-        return query_instructions()
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+        )
+    )
+    def propose_note(ctx: Context, token: str, proposed_note: str, reason: str = "") -> dict[str, Any]:
+        """Suggest a new safe note for an alias. It lands in the dashboard's Pending Review queue and changes nothing until the user approves it.
 
-    @server.tool()
-    def propose_safe_note(token: str, proposed_note: str, reason: str = "") -> dict[str, Any]:
-        """Suggest a safe-note update. It stays pending until the user approves it in the dashboard."""
+        Keep the note free of real names, numbers and addresses. Each call queues one more
+        suggestion, so do not retry a call that already returned status "pending_review".
+        """
+        _bind_request_token(ctx)
         return query_propose_note(token=token, proposed_note=proposed_note, reason=reason)
 
     return server
+
+
+def _transport_security():
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    # Public tunnel hostnames must be listed, or the SDK's DNS-rebinding guard returns 421.
+    extra = [h.strip() for h in os.getenv("MASKBOX_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *extra],
+        allowed_origins=[
+            "http://127.0.0.1:*",
+            "http://localhost:*",
+            "https://chatgpt.com",
+            "https://chat.openai.com",
+            *[f"https://{h}" for h in extra],
+        ],
+    )
 
 
 def main() -> None:
@@ -458,9 +728,12 @@ def main() -> None:
     if args.transport == "stdio":
         server.run(transport="stdio")
     else:
-        server.settings.host = args.host
-        server.settings.port = args.port
-        server.run(transport=args.transport)
+        server.run(
+            transport=args.transport,
+            host=args.host,
+            port=args.port,
+            transport_security=_transport_security(),
+        )
 
 
 if __name__ == "__main__":

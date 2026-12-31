@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>maskbox</title>
+<style>
+  :root {
+    --bg: #ffffff; --card: #ffffff; --text: #0d0d0d; --muted: #5d5d5d;
+    --line: rgba(13, 13, 13, 0.1); --chip: #f3f3f3; --accent: #0d0d0d; --accent-text: #ffffff;
+    --warn: #b42318; --warn-bg: #fef3f2; --ok: #067647; --ok-bg: #ecfdf3;
+  }
+  [data-theme="dark"] {
+    --bg: #212121; --card: #2a2a2a; --text: #ececec; --muted: #b4b4b4;
+    --line: rgba(255, 255, 255, 0.12); --chip: #353535; --accent: #ececec; --accent-text: #0d0d0d;
+    --warn: #fda29b; --warn-bg: #3a1f1d; --ok: #75e0a7; --ok-bg: #16302a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px; background: var(--bg); color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .title { font-weight: 600; font-size: 15px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .token { font: 600 13px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .pack { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .note { margin: 6px 0 0; }
+  .meta { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { background: var(--chip); border-radius: 6px; padding: 1px 6px; font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .draft { white-space: pre-wrap; margin: 0; max-height: 220px; overflow: auto; }
+  .status { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px; }
+  .status.flagged { color: var(--warn); background: var(--warn-bg); }
+  .status.clean { color: var(--ok); background: var(--ok-bg); }
+  .warn { color: var(--warn); }
+  ul { margin: 6px 0 0; padding-left: 18px; }
+  .actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 600; border-radius: 999px; padding: 6px 14px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-text);
+  }
+  button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
+  button:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="root" aria-live="polite"><p class="empty">Waiting for maskbox…</p></div>
+<script>
+(function () {
+  "use strict";
+  var root = document.getElementById("root");
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+  }
+
+  // MCP Apps bridge (JSON-RPC over postMessage) for hosts without window.openai.
+  var rpcId = 0;
+  function rpc(method, params, isNotification) {
+    var msg = { jsonrpc: "2.0", method: method, params: params || {} };
+    if (!isNotification) msg.id = ++rpcId;
+    window.parent.postMessage(msg, "*");
+  }
+
+  function openLink(href) {
+    if (window.openai && typeof window.openai.openExternal === "function") {
+      window.openai.openExternal({ href: href });
+    } else {
+      rpc("ui/open-link", { url: href });
+    }
+  }
+
+  function header(title, sub) {
+    var h = el("div", "head");
+    var left = el("div");
+    left.appendChild(el("div", "title", title));
+    if (sub) left.appendChild(el("div", "sub", sub));
+    h.appendChild(left);
+    return h;
+  }
+
+  function aliasCard(a) {
+    var c = el("div", "card");
+    var r = el("div", "row");
+    r.appendChild(el("span", "token", a.token));
+    if (a.pack) r.appendChild(el("span", "pack", a.pack));
+    c.appendChild(r);
+    c.appendChild(el("p", "note", a.safe_note || "No safe note yet."));
+    var m = el("div", "meta");
+    if (a.pronouns) m.appendChild(el("span", "chip", a.pronouns));
+    if (a.style) m.appendChild(el("span", "chip", a.style));
+    if (a.ratio_label) m.appendChild(el("span", "chip mono", a.ratio_label));
+    (a.variants || []).forEach(function (v) {
+      m.appendChild(el("span", "chip mono", a.token.replace(/\]\]$/, ":" + v + "]]")));
+    });
+    if (a.expires_at) m.appendChild(el("span", "chip", "expires " + String(a.expires_at).slice(0, 10)));
+    if (m.childNodes.length) c.appendChild(m);
+    return c;
+  }
+
+  function renderAliases(data) {
+    var list = data.aliases || [];
+    var frag = document.createDocumentFragment();
+    frag.appendChild(header("maskbox aliases", list.length + " active · tokens and safe notes only"));
+    if (!list.length) {
+      frag.appendChild(el("p", "empty", data.error || "No active aliases in this scope."));
+      return frag;
+    }
+    var g = el("div", "grid");
+    list.forEach(function (a) { g.appendChild(aliasCard(a)); });
+    frag.appendChild(g);
+    return frag;
+  }
+
+  function renderDraft(data) {
+    var frag = document.createDocumentFragment();
+    frag.appendChild(header("Draft with aliases", "Real values are filled in only inside maskbox"));
+    var c = el("div", "card");
+    c.appendChild(el("pre", "draft mono", data.draft));
+    var m = el("div", "meta");
+    (data.tokens_used || []).forEach(function (t) { m.appendChild(el("span", "chip mono", t)); });
+    if (m.childNodes.length) c.appendChild(m);
+    if ((data.unknown_tokens || []).length) {
+      c.appendChild(el("p", "note warn", "Unknown tokens: " + data.unknown_tokens.join(", ")));
+    }
+    var act = el("div", "actions");
+    var b = el("button", "", "Unmask in maskbox");
+    b.type = "button";
+    b.addEventListener("click", function () { openLink(data.unmask_url); });
+    act.appendChild(b);
+    c.appendChild(act);
+    frag.appendChild(c);
+    return frag;
+  }
+
+  function renderPrivacy(pc) {
+    var frag = document.createDocumentFragment();
+    var findings = pc.findings || [];
+    var h = header("Privacy check", findings.length ? findings.length + " item(s) found" : "No common patterns found");
+    h.appendChild(el("span", "status " + (pc.status === "flagged" ? "flagged" : "clean"),
+      pc.status === "flagged" ? "Flagged" : "Clean"));
+    frag.appendChild(h);
+    var c = el("div", "card");
+    if (findings.length) {
+      var ul = el("ul");
+      findings.forEach(function (f) {
+        var li = el("li");
+        li.appendChild(el("span", "", f.label + " → "));
+        li.appendChild(el("span", "mono", f.token));
+        if (f.severity === "high") li.appendChild(el("span", "warn", " (high)"));
+        ul.appendChild(li);
+      });
+      c.appendChild(ul);
+      c.appendChild(el("p", "sub", "Scrubbed copy"));
+      c.appendChild(el("pre", "draft mono", pc.scrubbed_text));
+    }
+    c.appendChild(el("p", "note sub", pc.note));
+    var act = el("div", "actions");
+    var b = el("button", findings.length ? "" : "secondary", "Open Paste & Scrub");
+    b.type = "button";
+    b.addEventListener("click", function () { openLink(pc.dashboard_url); });
+    act.appendChild(b);
+    c.appendChild(act);
+    frag.appendChild(c);
+    return frag;
+  }
+
+  function renderGuidance(data) {
+    var frag = document.createDocumentFragment();
+    frag.appendChild(header("Write with aliases", data.guidance));
+    var m = el("div", "meta");
+    (data.available_tokens || []).forEach(function (t) { m.appendChild(el("span", "chip mono", t)); });
+    frag.appendChild(m.childNodes.length ? m : el("p", "empty", "No tokens available in this scope."));
+    return frag;
+  }
+
+  function render(data) {
+    if (!data || typeof data !== "object") return;
+    var view;
+    if (data.privacy_check) view = renderPrivacy(data.privacy_check);
+    else if (typeof data.draft === "string") view = renderDraft(data);
+    else if (Array.isArray(data.aliases)) view = renderAliases(data);
+    else if (data.error) { view = el("p", "warn", data.error); }
+    else if (data.guidance) view = renderGuidance(data);
+    else return;
+    root.replaceChildren(view);
+  }
+
+  function fromOpenAI() {
+    var o = window.openai;
+    if (!o) return false;
+    applyTheme(o.theme);
+    if (o.toolOutput) render(o.toolOutput);
+    return true;
+  }
+
+  window.addEventListener("openai:set_globals", function (e) {
+    var g = (e && e.detail && e.detail.globals) || {};
+    if (g.theme) applyTheme(g.theme);
+    if (g.toolOutput) render(g.toolOutput);
+  });
+
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;
+    var msg = e.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.method === "ui/notifications/tool-result" && msg.params) {
+      render(msg.params.structuredContent);
+    } else if (msg.method === "ui/notifications/host-context-changed" && msg.params) {
+      if (msg.params.theme) applyTheme(msg.params.theme);
+    } else if (msg.id === 1 && msg.result) {
+      var ctx = msg.result.hostContext || {};
+      if (ctx.theme) applyTheme(ctx.theme);
+      rpc("ui/notifications/initialized", {}, true);
+    }
+  });
+
+  if (!fromOpenAI()) {
+    applyTheme(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    if (window.parent !== window) {
+      rpc("ui/initialize", {
+        appInfo: { name: "maskbox", version: "1" },
+        appCapabilities: {},
+        protocolVersion: "2026-01-26"
+      });
+    }
+  }
+  window.__maskboxRender = render;
+})();
+</script>
+</body>
+</html>

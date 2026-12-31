@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir mcp
+RUN pip install --no-cache-dir "mcp>=2.1,<3"
 
 COPY mcp_server ./mcp_server
 
