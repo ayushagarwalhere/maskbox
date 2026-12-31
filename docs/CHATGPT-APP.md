@@ -59,36 +59,59 @@ npx @modelcontextprotocol/inspector   # Transport: Streamable HTTP, URL: http://
 | --- | --- |
 | `MASKBOX_ALIASES_DB`, `MASKBOX_AUDIT_LOG`, `MASKBOX_ACCESS_FILE` | Same as before: alias metadata (read-only), audit log, token hashes. |
 | `MASKBOX_ALLOWED_HOSTS` | Public tunnel hostname(s), comma-separated. Without this the SDK's DNS-rebinding guard answers 421 to tunnel traffic. |
-| `MASKBOX_MCP_TOKEN` | Fallback token when the client sends no `Authorization` header (this is the ChatGPT case, see below). |
+| `MASKBOX_MCP_TOKEN` | Fallback token when the client sends no `Authorization` header (stdio, or a no-auth developer-mode test). |
+| `MASKBOX_PUBLIC_URL` | Public HTTPS origin, e.g. `https://maskbox.example.com`. OAuth issuer; the MCP resource is `$MASKBOX_PUBLIC_URL/mcp`; its host is added to allowed hosts. |
+| `MASKBOX_MCP_RESOURCE`, `MASKBOX_AUTH_SERVER_URL` | Only when the MCP endpoint and the vault API are on different origins (local testing). |
+| `MASKBOX_HOSTED` | `1` in hosted mode: owner login required, MCP never runs open. See [HOSTING.md](HOSTING.md). |
 | `MASKBOX_DASHBOARD_URL` | Where **Unmask in maskbox** opens. Default `http://localhost:8000/`. For a hosted deployment use the dashboard's HTTPS URL, e.g. `https://maskbox.example.com/`. Its origin also goes into `openai/widgetCSP.redirect_domains`. |
 | `MASKBOX_APP_DOMAIN` | The app's domain for `_meta.ui.domain` / `openai/widgetDomain` (an origin such as `https://maskbox.example.com`). The Apps SDK reference marks `ui.domain` as required when submitting an app with UI. Defaults to the origin of `MASKBOX_DASHBOARD_URL`. |
 | `MASKBOX_ALLOWED_PACKS` | Process-wide pack filter when no tokens exist. |
 
 ## Access control
 
-maskbox issues per-pack tokens in the dashboard (**Security & MCP** tab); only their SHA-256 hashes are stored. The server re-reads the token list on every call, so revoking a token or pressing **Panic Revoke** takes effect at once.
+Two kinds of credentials, both checked by the MCP server with the same SHA-256 hash lookup against `MASKBOX_ACCESS_FILE`. The server re-reads that file on every request, so revoking or pressing **Panic lock** takes effect at once.
 
-- **Clients that can send headers** (MCP Inspector, Claude, Cursor, scripts): send `Authorization: Bearer <token>` on each HTTP request. Each request is scoped to that token's packs. A wrong or revoked token is refused.
-- **ChatGPT**: ChatGPT cannot send custom API keys or bearer tokens; it supports OAuth or no auth. For developer-mode use, start the server with `MASKBOX_MCP_TOKEN=<a token scoped to the packs you want ChatGPT to see>` and add the app with no authentication. Anyone who learns the tunnel URL can then read those packs' safe metadata (never real values), so:
-  - use a narrow pack token (for example only `work`),
-  - keep the tunnel URL private and stop the tunnel when you are done,
-  - prefer ChatGPT's **Secure MCP Tunnel** option where available, which avoids a public endpoint,
-  - revoke the token in the dashboard to cut access instantly.
+- **OAuth 2.1 (ChatGPT, and any MCP client that supports MCP authorization).** You approve the app on maskbox's consent screen and tick the packs it may read. No token to copy.
+- **Manual per-pack tokens (Claude Desktop, Cursor, scripts, MCP Inspector).** Issue one in the dashboard (**Security & MCP**) and send `Authorization: Bearer <token>` on each HTTP request, or set `MASKBOX_MCP_TOKEN` for stdio.
 
-### OAuth for public directory submission (not implemented: submission is blocked on this)
+Once any token or OAuth connection exists (or always, with `MASKBOX_HOSTED=1`), a request to `/mcp` without a valid token gets:
 
-**Directory submission is blocked until this is built.** Developer mode works today without it. A directory app used by other people needs real per-user auth. Per the Apps SDK auth docs, that means:
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer resource_metadata="https://maskbox.example.com/.well-known/oauth-protected-resource/mcp", scope="aliases:read"
+```
 
-1. An OAuth 2.1 authorization server (for example Auth0, Okta, Keycloak, or Stytch) with authorization code + PKCE (`code_challenge_methods_supported` includes `S256`), and client registration through CIMD (`client_id_metadata_document_supported: true`) or DCR (`registration_endpoint`).
-2. The MCP server publishes protected resource metadata at `/.well-known/oauth-protected-resource` (`resource`, `authorization_servers`, optional `scopes_supported`), and answers unauthenticated calls with `401` and a `WWW-Authenticate` header carrying `resource_metadata`.
-3. Each tool declares `_meta.securitySchemes` (for example `[{"type": "oauth2", "scopes": ["packs:work"]}]`). A missing or invalid token returns `isError: true` with `_meta["mcp/www_authenticate"]`.
-4. The server verifies every access token: signature, issuer, audience (the `resource` ChatGPT sent), expiry and scopes. Map scopes to packs (`packs:work`, `packs:housing`, ...) and set the same pack list `_authorize()` sets today.
+An invalid, revoked or expired token gets the same plus `error="invalid_token"`.
 
-The mcp 2.x SDK supports this directly: pass `token_verifier=` and `auth=AuthSettings(issuer_url=..., resource_server_url=..., required_scopes=[...])` to `MCPServer`, and it serves the metadata and the 401 challenge. The verifier needs a JWT library (for example `PyJWT[crypto]`). That library must live outside `mcp_server/` or the isolation test's crypto-import ban must be narrowed to allow a signature-verification-only module, so this is left as a reviewed design step, not a silent change.
+### OAuth design
+
+`vault_api` is the authorization server; `mcp_server` is the resource server. They share nothing but the access file, so the MCP server still has no vault access and no crypto code (`tests/test_isolation.py` still passes).
+
+| Endpoint | Served by | Notes |
+| --- | --- | --- |
+| `GET /.well-known/oauth-protected-resource` and `.../mcp` | MCP server | RFC 9728: `resource` (`$MASKBOX_PUBLIC_URL/mcp`), `authorization_servers`, `scopes_supported: ["aliases:read"]` |
+| `GET /.well-known/oauth-authorization-server` | vault API | RFC 8414: `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `registration_endpoint`, `client_id_metadata_document_supported: true`, `authorization_response_iss_parameter_supported: true` |
+| `POST /oauth/register` | vault API | RFC 7591 dynamic registration (public clients; https or loopback redirect URIs only) |
+| `GET/POST /oauth/authorize` | vault API | Consent screen in the dashboard's style. PKCE S256 required. `resource` must be this server's MCP URL (RFC 8707). Responses carry `iss` (RFC 9207). |
+| `POST /oauth/token` | vault API | `authorization_code` and `refresh_token` grants |
+| `POST /oauth/revoke` | vault API | RFC 7009 |
+
+- **Clients.** ChatGPT uses a Client ID Metadata Document (`client_id=https://chatgpt.com/oauth/client.json`). maskbox fetches it only from hosts in `MASKBOX_OAUTH_CIMD_HOSTS` (default `chatgpt.com`), over HTTPS, without following redirects, and checks that the document's `client_id` and `redirect_uris` match. Other clients can use dynamic registration.
+- **Tokens are opaque.** Access tokens (`mbo_...`, 1 hour) and refresh tokens (`mbr_...`, 30 days) are random strings. `vault.db` stores only their SHA-256 hashes. The access file gets the access-token hashes with `allowed_packs`, `expires_at`, `resource` and `scope`; the MCP server checks all four. No JWTs, so the MCP server needs no signature library.
+- **Scopes.** `aliases:read` is the one OAuth scope. Pack limits are chosen on the consent screen and returned in the token response's `scope` (`aliases:read packs:work`). A client may pre-tick packs by asking for `packs:<name>` scopes.
+- **Refresh rotation.** Each refresh returns a new refresh token and retires the old one. Presenting a retired refresh token revokes the whole connection (reuse detection). Replaying an authorization code does the same.
+- **Revocation.** Revoke one connection in **Security & MCP → Connected apps**. **Panic lock** revokes every OAuth connection and every manual token.
+- **CSRF.** The dashboard API keeps its guard (`X-Maskbox` header + Origin check). The OAuth endpoints that clients call cross-origin (`/.well-known/*`, `/oauth/register`, `/oauth/token`, `/oauth/revoke`) answer with `Access-Control-Allow-Origin: *` and use no cookies. The consent form is protected by a `SameSite=Strict` cookie bound to that one consent request, plus an Origin check.
+- **Tool metadata.** Every tool declares `securitySchemes: [{"type": "oauth2", "scopes": ["aliases:read"]}]`. Auth failures are answered at the HTTP layer with the 401 challenge above, before any tool runs.
+
+### Developer mode without OAuth (local tunnel)
+
+For a quick test over a tunnel you can still start the server with `MASKBOX_MCP_TOKEN=<a narrow pack token>` and add the app with **No authentication**. Anyone who learns the tunnel URL can then read those packs' safe metadata, so prefer OAuth.
+
 
 ## Expose it over HTTPS
 
-ChatGPT needs a public HTTPS URL. Pick one:
+ChatGPT needs a public HTTPS URL. For a stable setup (and for OAuth, the phone-friendly unmask link and directory submission) host it on your own domain: see [HOSTING.md](HOSTING.md). For a quick developer-mode test, a tunnel works:
 
 ```bash
 # ngrok
@@ -112,12 +135,12 @@ With Docker, put the same variables in a `.env` file next to `docker-compose.yml
 
 Your ChatGPT app URL is `https://abc123.ngrok-free.app/mcp`.
 
-## Add it to ChatGPT (developer mode)
+## Add it to ChatGPT
 
 Menu names in ChatGPT change often; these are the paths at the time of writing.
 
 1. Turn on developer mode: **Settings → Apps → Advanced settings → Developer mode** (Plus, Pro, Business, Enterprise and Edu on the web; on workspaces an admin may need to allow it).
-2. Create the app: **Settings → Apps → Create app** (newer builds: chatgpt.com/plugins → **+** → **Add custom MCP server**). Name: `maskbox`. Description: "Alias tokens and safe notes from your maskbox vault." URL: `https://<your-tunnel>/mcp`. Authentication: **No authentication** (see Access control above). Confirm the risk warning.
+2. Create the app: **Settings → Apps → Create app** (newer builds: chatgpt.com/plugins → **+** → **Add custom MCP server**). Name: `maskbox`. Description: "Alias tokens and safe notes from your maskbox vault." URL: `https://maskbox.example.com/mcp`. Authentication: **OAuth**. ChatGPT reads the metadata, registers itself, and opens maskbox's consent screen. Sign in with the owner password if asked (hosted mode), tick the packs ChatGPT may read, and press **Allow**.
 3. ChatGPT lists the seven tools. Check that all but `propose_note` show as read-only.
 4. In a new chat, open the **+** menu, choose **Developer mode**, and enable maskbox.
 5. After you change tools or the widget, use **Refresh** on the app in settings so ChatGPT picks up the new metadata.
@@ -137,7 +160,9 @@ Things in the repo:
 - [x] Every tool has explicit `readOnlyHint`, `destructiveHint`, `openWorldHint` and a description that states side effects (`propose_note` queues one suggestion per call).
 - [x] Tool output limited to what the request needs; no real values, no full conversation, no tracking.
 - [x] Widget CSP with empty domain lists and `ui.domain` set; works on desktop and mobile widths (Copy draft fallback); light and dark.
-- [ ] Set `MASKBOX_APP_DOMAIN` and `MASKBOX_DASHBOARD_URL` to your real HTTPS origin before submitting.
+- [x] OAuth 2.1 with PKCE S256, client metadata documents and dynamic registration, RFC 9728 metadata, 401 challenge, per-tool `securitySchemes`.
+- [x] Hosted deployment on one HTTPS domain (`docker-compose.hosted.yml`, `deploy/fly/`) with an owner login. See [HOSTING.md](HOSTING.md).
+- [ ] Set `MASKBOX_DOMAIN` (or `MASKBOX_PUBLIC_URL`, `MASKBOX_APP_DOMAIN`, `MASKBOX_DASHBOARD_URL`) to your real HTTPS origin before submitting.
 - [x] Privacy policy page: `web/privacy-policy.html` (served at `/static/privacy-policy.html` by the vault API).
 - [x] Example prompts (above).
 
@@ -145,7 +170,9 @@ Things only the owner can do:
 
 - [ ] Verify the individual or organization in the OpenAI Platform dashboard.
 - [ ] Host the MCP server at a stable public HTTPS URL (a quick tunnel URL changes on every run) and publish the privacy policy at a public URL. Fill in a real contact in the policy.
-- [ ] **Blocker:** add OAuth (section above). Directory reviewers need test credentials for a demo account with sample data, without sign-up or 2FA; the dashboard's **Load Decoy / Demo Vault** gives safe sample data.
+- [ ] Buy or pick the domain, deploy (HOSTING.md), and confirm the checks at the end of HOSTING.md pass from outside.
+- [ ] Reviewer access: run a separate demo deployment, load **Load Decoy / Demo Vault**, and give reviewers its owner password (no sign-up, no 2FA). Never share your real deployment's password.
+- [ ] Allowlist the exact production redirect URI shown on ChatGPT's app management page if it differs from `https://chatgpt.com/connector_platform_oauth_redirect` (maskbox reads it from ChatGPT's client metadata document, so usually nothing to do).
 - [ ] Provide a support contact (email or URL) and keep it current.
 - [ ] Screenshots of the widget in ChatGPT (alias cards, draft card, privacy card) in light and dark.
 - [ ] Choose a category (Productivity), write the listing name and description without "MCP" or "plugin" in the name and without comparisons or unverifiable claims.
@@ -157,7 +184,7 @@ Things only the owner can do:
 pytest -v
 ```
 
-`tests/test_chatgpt_app.py` covers each new tool (expired TTL hidden, bearer scope, unknown tokens, fragment-only unmask link, every supported PII format scrubbed whole, privacy check never echoing matched values, audit log holding metadata only, `propose_note` leaving `aliases.db` byte-for-byte unchanged) and the widget resource (MIME type, `_meta`, CSP) through an in-process MCP client. `tests/test_isolation.py` now also scans the widget files for secret references, network calls and `innerHTML`.
+`tests/test_chatgpt_app.py` covers each new tool (expired TTL hidden, bearer scope, unknown tokens, fragment-only unmask link, every supported PII format scrubbed whole, privacy check never echoing matched values, audit log holding metadata only, `propose_note` leaving `aliases.db` byte-for-byte unchanged) and the widget resource (MIME type, `_meta`, CSP) through an in-process MCP client. `tests/test_oauth.py` runs the whole OAuth flow against the real apps (registration, consent, PKCE, wrong verifier, code replay, expiry, audience, refresh rotation and reuse detection, revoke, panic, pack scope enforced by the MCP server, the 401 challenge, CORS vs the CSRF guard, client metadata documents) and the hosted owner login. `tests/test_isolation.py` now also scans the widget files for secret references, network calls and `innerHTML`.
 
 ## What gets logged
 

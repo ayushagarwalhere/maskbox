@@ -1,0 +1,22 @@
+# maskbox hosted: one HTTPS origin for the dashboard, the OAuth endpoints and /mcp.
+# MASKBOX_SITE_ADDRESS is your domain (Caddy gets a certificate automatically),
+# or ":8080" behind a proxy that already terminates TLS (Fly.io).
+{$MASKBOX_SITE_ADDRESS} {
+	encode gzip
+
+	# MCP endpoint and its protected-resource metadata go to the isolated MCP server.
+	@mcp path /mcp /mcp/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/*
+	handle @mcp {
+		reverse_proxy {$MASKBOX_MCP_UPSTREAM:mcp_server:8001}
+	}
+
+	# Everything else: dashboard, vault API, OAuth authorization server, owner login.
+	handle {
+		reverse_proxy {$MASKBOX_VAULT_UPSTREAM:vault_api:8000}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

@@ -23,10 +23,11 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
+from . import oauth
 from .db import (
     ACCESS_FILE_PATH,
     ALIASES_DB_PATH,
@@ -261,6 +262,7 @@ class ProposedNoteCreateRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    oauth.check_startup()
     ensure_parent_dirs()
     init_databases()
     sweep_expired_aliases()
@@ -318,13 +320,46 @@ async def csrf_guard(request, call_next):
         origin = request.headers.get("origin")
         if origin and origin != "null":
             own = f"{request.url.scheme}://{request.headers.get('host', '')}"
-            if origin != own and origin not in TRUSTED_ORIGINS:
+            if origin != own and origin not in TRUSTED_ORIGINS and origin != oauth.public_url():
                 return JSONResponse(status_code=403, content={"detail": "Cross-site request blocked."})
         elif origin == "null":
             return JSONResponse(status_code=403, content={"detail": "Cross-site request blocked."})
         if request.headers.get("x-maskbox") != "1":
             return JSONResponse(status_code=403, content={"detail": "Missing X-Maskbox header."})
     return await call_next(request)
+
+
+OAUTH_CORS_PATHS = ("/.well-known/oauth-authorization-server", "/oauth/register", "/oauth/token", "/oauth/revoke")
+
+
+@app.middleware("http")
+async def owner_guard(request, call_next):
+    """Hosted mode: the dashboard API and page need the owner's session cookie."""
+    if oauth.hosted() and not oauth.owner_logged_in(request):
+        path = request.url.path
+        if path.startswith("/api/"):
+            return JSONResponse(status_code=401, content={"detail": "Sign in first.", "login_required": True})
+        if path == "/":
+            return RedirectResponse("/owner/login", status_code=303)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def oauth_cors(request, call_next):
+    # Browser-based MCP clients call these cross-origin. They carry no cookies, so "*" is safe.
+    if request.url.path not in OAUTH_CORS_PATHS:
+        return await call_next(request)
+    if request.method == "OPTIONS":
+        response = Response(status_code=204)
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, MCP-Protocol-Version"
+        response.headers["Access-Control-Max-Age"] = "600"
+    else:
+        response = await call_next(request)
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    if "access-control-allow-credentials" in response.headers:
+        del response.headers["access-control-allow-credentials"]
+    return response
 
 
 @app.middleware("http")
@@ -464,6 +499,8 @@ def reset_vault() -> dict[str, Any]:
     with connect_vault_db() as vconn:
         vconn.execute("DELETE FROM vault_secrets")
         vconn.execute("DELETE FROM mcp_tokens")
+        for table in ("oauth_tokens", "oauth_grants", "oauth_clients", "owner_sessions"):
+            vconn.execute(f"DELETE FROM {table}")
         vconn.execute("DELETE FROM vault_meta")
     with connect_aliases_db() as aconn:
         aconn.execute("DELETE FROM aliases")
@@ -495,9 +532,10 @@ def publish_mcp_access(locked: bool | None = None) -> None:
             "SELECT token_hash, allowed_packs, revoked, created_at FROM mcp_tokens ORDER BY created_at"
         ).fetchall()
 
+    oauth_rows = oauth.active_access_tokens()
     if locked is None:
         if rows:
-            locked = all(bool(r["revoked"]) for r in rows)
+            locked = all(bool(r["revoked"]) for r in rows) and not oauth_rows
         else:
             locked = False
 
@@ -512,6 +550,20 @@ def publish_mcp_access(locked: bool | None = None) -> None:
                 "created_at": row["created_at"],
             }
             for row in rows
+        ]
+        + [
+            # OAuth access tokens: same hash lookup, plus expiry and the audience they were issued for.
+            {
+                "token_hash": row["token_hash"],
+                "allowed_packs": row["allowed_packs"],
+                "revoked": False,
+                "created_at": row["created_at"],
+                "kind": "oauth",
+                "scope": oauth.SCOPE,
+                "expires_at": row["expires_at"],
+                "resource": row["resource"],
+            }
+            for row in oauth_rows
         ],
     }
     ACCESS_FILE_PATH.write_text(json.dumps(document, indent=2), encoding="utf-8")
@@ -884,6 +936,7 @@ def panic_revoke_tokens() -> dict[str, Any]:
             (now,),
         )
         revoked_count = cur.rowcount
+    revoked_count += oauth.revoke_all_grants()
 
     control_file = AUDIT_LOG_PATH.parent / "mcp_control.json"
     control_file.write_text(json.dumps({"revoked_at": now}, indent=2), encoding="utf-8")
@@ -1151,7 +1204,7 @@ def get_mcp_config() -> dict[str, Any]:
         },
     }
     # Where the streamable-http MCP server is reachable (docker-compose publishes :8001/mcp).
-    http_endpoint = os.getenv("MASKBOX_MCP_PUBLIC_URL", "http://localhost:8001/mcp")
+    http_endpoint = oauth.expected_resource()  # MASKBOX_MCP_RESOURCE, PUBLIC_URL/mcp or MCP_PUBLIC_URL
     return {
         "claude_desktop_config": {"mcpServers": {"maskbox": stdio_server}},
         "cursor_config": {"mcpServers": {"maskbox": stdio_server}},
@@ -1164,6 +1217,8 @@ def get_mcp_config() -> dict[str, Any]:
 # Static Web PWA
 # ---------------------------------------------------------------------------
 
+
+app.include_router(oauth.router)
 
 if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")

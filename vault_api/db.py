@@ -116,6 +116,43 @@ def init_databases() -> None:
                 created_at TEXT NOT NULL,
                 revoked_at TEXT
             );
+
+            -- OAuth 2.1 (ChatGPT and other MCP clients). Only token hashes are stored.
+            CREATE TABLE IF NOT EXISTS oauth_clients (
+                client_id TEXT PRIMARY KEY,
+                client_name TEXT NOT NULL,
+                redirect_uris_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS oauth_grants (
+                id TEXT PRIMARY KEY,
+                client_id TEXT NOT NULL,
+                client_name TEXT NOT NULL,
+                allowed_packs TEXT NOT NULL,
+                resource TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                last_used_at TEXT,
+                revoked_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS oauth_tokens (
+                token_hash TEXT PRIMARY KEY,
+                grant_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id);
+
+            -- Hosted-mode owner sessions (hash of the cookie value only).
+            CREATE TABLE IF NOT EXISTS owner_sessions (
+                session_hash TEXT PRIMARY KEY,
+                cred_fp TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
         # Argon2id params per wrap. Vaults made before this have them NULL, which means
