@@ -202,7 +202,8 @@ tr.us { background: var(--accent-soft); }
 .prose li { margin-bottom: .4em; }
 .prose table { font-size: 14.5px; }
 .prose .table-wrap { margin-bottom: 1.2em; }
-.prose .table-wrap table { min-width: 520px; }
+.prose .table-wrap table { min-width: 0; }
+@media (max-width: 600px) { .prose th, .prose td { padding: 10px 12px; } }
 .pager { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border); }
 .pager a { text-decoration: none; font-weight: 600; }
 .sources { font-size: 14.5px; }
