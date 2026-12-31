@@ -189,6 +189,20 @@ pytest -v
 
 ---
 
+## Website
+
+`site/` is the product website: a landing page, docs (`site/docs/`) and short privacy explainers (`site/learn/`). It is plain HTML and CSS with one small script, no build step, no web fonts and no third-party requests.
+
+Preview it locally:
+
+```bash
+python -m http.server 8140 --directory site   # http://localhost:8140
+```
+
+Deploy by publishing the `site/` folder to any static host. On GitHub Pages, deploy `site/` with a Pages workflow (Pages can only serve the repo root or `/docs` directly). On Vercel or Netlify, set the output directory to `site` with no build command. The canonical URLs, Open Graph tags, `sitemap.xml` and `robots.txt` assume `https://ayushagarwalhere.github.io/maskbox/`; replace that address if you deploy elsewhere. `tests/test_site_links.py` checks that every internal link resolves.
+
+---
+
 ## Status
 
 Working prototype implemented! First milestone progress:
