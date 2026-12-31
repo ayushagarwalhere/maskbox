@@ -262,3 +262,34 @@ def test_propose_note_does_not_rewrite_alias_row(tmp_path: Path, monkeypatch: py
     with sqlite3.connect(str(db_path)) as conn:
         note = conn.execute("SELECT safe_note FROM aliases WHERE token='[[BOSS]]'").fetchone()[0]
     assert note == "Likes bullet points"
+
+
+WIDGET_FORBIDDEN = [
+    "fetch(",
+    "XMLHttpRequest",
+    "WebSocket",
+    "EventSource",
+    "sendBeacon",
+    "localStorage",
+    "indexedDB",
+    "<script src",
+    "<link",
+    "@import",
+    "http://",
+    "https://",
+]
+
+
+def test_widget_files_have_no_secret_references_or_network_access() -> None:
+    widget_files = [p for p in MCP_DIR.iterdir() if p.suffix in {".html", ".js", ".css"}]
+    assert widget_files, "Expected the ChatGPT widget in mcp_server/"
+    for path in widget_files:
+        content = path.read_text(encoding="utf-8")
+        lowered = content.lower()
+        for bad in FORBIDDEN_SUBSTRINGS:
+            assert bad.lower() not in lowered, f"Forbidden reference '{bad}' found in {path.name}"
+        # The widget only renders tool output: no network, no storage, no remote assets.
+        for bad in WIDGET_FORBIDDEN:
+            assert bad.lower() not in lowered, f"Widget {path.name} must not use '{bad}'"
+        # Untrusted strings go in via textContent only.
+        assert "innerHTML" not in content and "insertAdjacentHTML" not in content
