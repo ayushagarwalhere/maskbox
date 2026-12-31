@@ -777,6 +777,22 @@ def create_mcp_token(payload: McpTokenCreateRequest) -> dict[str, Any]:
     }
 
 
+@app.post("/api/tokens/{token_id}/revoke")
+def revoke_mcp_token(token_id: str) -> dict[str, Any]:
+    """Revoke one MCP token (for a lost device or an app you stopped using)."""
+    now = utc_iso()
+    with connect_vault_db() as vconn:
+        row = vconn.execute("SELECT revoked FROM mcp_tokens WHERE id = ?", (token_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Token not found.")
+        vconn.execute(
+            "UPDATE mcp_tokens SET revoked = 1, revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+            (now, token_id),
+        )
+    publish_mcp_access()
+    return {"revoked": True, "id": token_id}
+
+
 @app.post("/api/tokens/panic-revoke")
 def panic_revoke_tokens() -> dict[str, Any]:
     """Immediately revoke every MCP token (stores revocation timestamp in control file too)."""
@@ -1097,6 +1113,19 @@ if WEB_DIR.exists():
 @app.get("/")
 def serve_index() -> FileResponse:
     return FileResponse(str(WEB_DIR / "index.html"))
+
+
+DOCS_DIR = BASE_DIR / "docs"
+DOC_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+\.md$")
+
+
+@app.get("/project-docs/{name}")
+def serve_project_doc(name: str) -> FileResponse:
+    """Plain-text view of docs/*.md so the dashboard can link setup guides offline."""
+    path = DOCS_DIR / name
+    if not DOC_NAME_RE.match(name) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return FileResponse(str(path), media_type="text/plain; charset=utf-8")
 
 
 @app.get("/sw.js")

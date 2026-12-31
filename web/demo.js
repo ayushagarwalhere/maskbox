@@ -79,6 +79,25 @@ export const DEMO_ALIASES = [
     },
   },
   {
+    // Deliberately too specific: shows the quasi-identifier warning on the Privacy page
+    token: "[[NEIGHBOUR]]",
+    pack: "housing",
+    style: "casual",
+    pronouns: "he/him",
+    safe_note: "Retired 67-year-old school principal on Linden Road; waters our plants when we travel.",
+    ratio_label: "",
+    variants: ["first", "full"],
+    tags: ["home"],
+    ttl_hours: null,
+    secret: {
+      full: "Gopal Iyer",
+      first: "Gopal",
+      phone: "",
+      email: "",
+      extra: "House 12, next door",
+    },
+  },
+  {
     token: "[[MOM]]",
     pack: "family",
     style: "warm",

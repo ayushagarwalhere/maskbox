@@ -10,6 +10,7 @@ const SHELL = [
   "/static/exposure.js",
   "/static/demo.js",
   "/static/icon.svg",
+  "/static/icon-192.png",
   "/static/manifest.json",
 ];
 

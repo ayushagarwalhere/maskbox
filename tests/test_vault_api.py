@@ -269,3 +269,33 @@ def test_mcp_config_lists_clients_and_http_endpoint(client, monkeypatch: pytest.
 
     monkeypatch.setenv("MASKBOX_MCP_PUBLIC_URL", "https://maskbox.example/mcp")
     assert c.get("/api/mcp/config").json()["http_endpoint"] == "https://maskbox.example/mcp"
+
+
+def test_revoke_single_token_updates_access_manifest(client) -> None:
+    c, *_ = client
+    from vault_api import main as main_mod
+
+    work = c.post("/api/tokens", json={"label": "Work", "allowed_packs": "work"}).json()
+    home = c.post("/api/tokens", json={"label": "Home", "allowed_packs": "*"}).json()
+
+    assert c.post(f"/api/tokens/{work['id']}/revoke").status_code == 200
+    assert c.post("/api/tokens/nope/revoke").status_code == 404
+
+    tokens = {t["id"]: t for t in c.get("/api/tokens").json()["tokens"]}
+    assert tokens[work["id"]]["revoked"] and not tokens[home["id"]]["revoked"]
+
+    manifest = json.loads(main_mod.ACCESS_FILE_PATH.read_text(encoding="utf-8"))
+    assert manifest["locked"] is False  # one token still active
+    assert [t["revoked"] for t in manifest["tokens"]].count(True) == 1
+
+    c.post(f"/api/tokens/{home['id']}/revoke")
+    manifest = json.loads(main_mod.ACCESS_FILE_PATH.read_text(encoding="utf-8"))
+    assert manifest["locked"] is True  # nothing active left, so MCP is shut
+
+
+def test_project_docs_route_only_serves_markdown_from_docs(client) -> None:
+    c, *_ = client
+    ok = c.get("/project-docs/DESIGN-NOTES.md")
+    assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/plain")
+    assert c.get("/project-docs/..%2FREADME.md").status_code == 404
+    assert c.get("/project-docs/missing.md").status_code == 404
