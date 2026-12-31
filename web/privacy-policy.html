@@ -25,14 +25,14 @@
   <li><strong>Vault entries</strong> (the real values behind each alias): encrypted in your browser with AES-256-GCM before they are saved. The server stores ciphertext only and cannot decrypt it. Your passphrase never leaves your browser.</li>
   <li><strong>Alias metadata</strong>: alias tokens, packs, safe notes, pronouns, style, ratio labels, variants, tags and expiry times. Stored in plain text in a separate database so the MCP server can read it.</li>
   <li><strong>Access tokens</strong>: only a SHA-256 hash of each MCP token is stored, with the packs it may read.</li>
-  <li><strong>Audit log</strong> ("What the AI Saw"): for each MCP tool call, the time, tool name, the pack scope, the arguments, and the exact response returned. For the privacy check and draft tools only the text length is logged, not the text.</li>
+  <li><strong>Audit log</strong> ("What the AI Saw"): for each MCP tool call, the time, tool name, the pack scope, the arguments, and the exact response returned (alias tokens and safe metadata). Two tools log metadata only: for the privacy check, the text length, whether anything was flagged, and a count per kind (for example 2 phone numbers); for the draft tool, the draft length and how many tokens were known or unknown. The text you checked, the matches, the scrubbed copy, the draft and the unmask link are never logged.</li>
   <li><strong>Suggested notes</strong>: notes an assistant proposes are queued for your review and change nothing until you approve them.</li>
 </ul>
 <p>When you self-host, all of this lives on your own machine or server. Nothing is sent to the maskbox authors.</p>
 
 <h2>What the AI assistant receives</h2>
 <p>Through the MCP server, the assistant can read alias tokens and alias metadata for the packs your token allows. It never receives vault entries, and the MCP server has no access to the vault database or to any decryption code. Expired burner contexts are hidden from the assistant.</p>
-<p>Anything you type or paste directly into a chat is seen by that assistant and handled under its provider's privacy policy (for ChatGPT, OpenAI's policy). The privacy check tool runs on text you already shared in the chat; it returns the kinds of data it found and a scrubbed copy, never the matched values. For real protection, scrub text in the maskbox dashboard before you paste it into a chat.</p>
+<p>Anything you type or paste directly into a chat is seen by that assistant and handled under its provider's privacy policy (for ChatGPT, OpenAI's policy). The privacy check tool runs on text you already shared in the chat; it returns the kinds of data it found and a scrubbed copy, never the matched values. The draft tool returns your tokenized draft and a link that carries it in the URL fragment (<code>#draft=...</code>), which your browser never sends to any server. For real protection, scrub text in the maskbox dashboard before you paste it into a chat.</p>
 
 <h2>Purposes</h2>
 <p>Data is used only to run maskbox for you: to show your aliases to the assistant you connected, to let you unmask drafts locally in your browser, and to show you the audit log. It is not used for analytics, profiling or advertising.</p>
