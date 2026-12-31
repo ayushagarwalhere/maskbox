@@ -23,7 +23,9 @@ services:
       context: .
       dockerfile: mcp_server/Dockerfile
     ports:
-      - "8001:8001"
+      # Streamable HTTP MCP endpoint at http://localhost:8001/mcp (ChatGPT, MCP Inspector).
+      # Bound to loopback: reach it from outside only through an HTTPS tunnel.
+      - "127.0.0.1:8001:8001"
     environment:
       MASKBOX_ALIASES_DB: /data/aliases/aliases.db
       MASKBOX_AUDIT_LOG: /data/audit/mcp_audit.jsonl
@@ -32,6 +34,12 @@ services:
       MASKBOX_MCP_HOST: 0.0.0.0
       MASKBOX_MCP_PORT: "8001"
       MASKBOX_ALLOWED_PACKS: "*"
+      # Public tunnel hostname(s), comma-separated, e.g. "abc123.ngrok-free.app".
+      MASKBOX_ALLOWED_HOSTS: "${MASKBOX_ALLOWED_HOSTS:-}"
+      # Pack-scoped token used when the client cannot send an Authorization header (ChatGPT).
+      MASKBOX_MCP_TOKEN: "${MASKBOX_MCP_TOKEN:-}"
+      # Where the widget's "Unmask in maskbox" button opens the dashboard.
+      MASKBOX_DASHBOARD_URL: "${MASKBOX_DASHBOARD_URL:-http://localhost:8000/}"
     volumes:
       # Hard physical isolation: NO vault_data mount.
       # aliases.db is read-only. Token hashes are read-only. Proposals append to the audit volume.
