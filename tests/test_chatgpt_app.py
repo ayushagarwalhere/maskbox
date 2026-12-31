@@ -292,3 +292,11 @@ def test_mcp_protocol_tools_widget_and_no_secret_leak(env) -> None:
     # propose_note queued a suggestion but aliases.db is byte-for-byte unchanged.
     assert hashlib.sha256(env.db.read_bytes()).hexdigest() == before
     assert "Friday syncs" in (env.tmp / "mcp_proposals.jsonl").read_text(encoding="utf-8")
+
+
+def test_audit_log_never_keeps_names_the_ai_typed(env) -> None:
+    mcp_srv.query_search_context("Zorawar Kapoorqx")
+    mcp_srv.query_alias_context("Zorawar Kapoorqx")
+    audit = (env.tmp / "audit.jsonl").read_text(encoding="utf-8")
+    assert "Zorawar" not in audit and "Kapoorqx" not in audit
+    assert '"query_chars": 16' in audit and '"token_chars": 16' in audit
