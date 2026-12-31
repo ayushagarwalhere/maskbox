@@ -76,6 +76,8 @@ async function api(path, options = {}) {
     data = { detail: text };
   }
   if (!res.ok) {
+    // Hosted mode: the owner session expired, so go sign in again.
+    if (res.status === 401 && data.login_required) location.href = "/owner/login";
     const d = data.detail;
     throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || `Request failed (${res.status})`);
   }
@@ -427,6 +429,7 @@ async function refreshAudit() {
 
 async function refreshTokens() {
   state.tokens = (await api("/api/tokens")).tokens;
+  renderOauthClients((await api("/api/oauth/clients")).clients);
   renderTokens();
   renderOverview();
 }
@@ -1088,6 +1091,19 @@ function renderTokens() {
     : `<li class="fine">No tokens yet. Until you issue one, any MCP process on this machine can read <code>aliases.db</code>.</li>`;
 }
 
+function renderOauthClients(clients) {
+  $("oauth-list").innerHTML = clients.length
+    ? clients
+        .map(
+          (c) => `<li class="token-row ${c.revoked ? "revoked" : ""}">
+            <div><strong>${esc(c.client_name)}</strong><br/><span class="fine">Packs: ${esc(c.allowed_packs)} · approved ${esc(new Date(c.created_at).toLocaleDateString())}${c.last_used_at ? ` · last refresh ${esc(new Date(c.last_used_at).toLocaleDateString())}` : ""}</span></div>
+            ${c.revoked ? '<span class="chip danger">Revoked</span>' : `<button class="btn sm danger-ghost" data-revoke-oauth="${esc(c.id)}" aria-label="Revoke ${esc(c.client_name)}">Revoke</button>`}
+          </li>`
+        )
+        .join("")
+    : `<li class="fine">No apps connected with OAuth yet.</li>`;
+}
+
 async function issueToken(e) {
   e.preventDefault();
   let packs = [...$("token-packs").querySelectorAll("input:checked")].map((i) => i.value);
@@ -1285,6 +1301,11 @@ function bind() {
       }
       if (d.delete) return await deleteAlias(d.delete);
       if (d.addName) return openAlias(null, { token: neutralAliasName(), full: d.addName });
+      if (d.revokeOauth) {
+        await api(`/api/oauth/clients/${encodeURIComponent(d.revokeOauth)}/revoke`, { method: "POST" });
+        await refreshTokens();
+        return toast("App disconnected.");
+      }
       if (d.revoke) {
         await api(`/api/tokens/${encodeURIComponent(d.revoke)}/revoke`, { method: "POST" });
         await refreshTokens();
