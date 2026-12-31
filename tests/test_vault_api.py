@@ -30,7 +30,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(main_mod, "ACCESS_FILE_PATH", access_file)
 
     db_mod.init_databases()
-    with TestClient(main_mod.app) as c:
+    with TestClient(main_mod.app, headers={"X-Maskbox": "1"}) as c:
         yield c, vault_db, aliases_db, audit_log
 
 
@@ -299,3 +299,38 @@ def test_project_docs_route_only_serves_markdown_from_docs(client) -> None:
     assert ok.status_code == 200 and ok.headers["content-type"].startswith("text/plain")
     assert c.get("/project-docs/..%2FREADME.md").status_code == 404
     assert c.get("/project-docs/missing.md").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/vault/reset", "/api/tokens/panic-revoke", "/api/tokens/abc/revoke", "/api/audit/preview"],
+)
+def test_cross_site_writes_are_blocked(client, path: str) -> None:
+    c, *_ = client
+    from vault_api import main as main_mod
+
+    with TestClient(main_mod.app) as bare:
+        # A drive-by text/plain POST: no custom header, so it is refused before any work
+        r = bare.post(path, content="x", headers={"Content-Type": "text/plain"})
+        assert r.status_code == 403
+        # Even with the header, a foreign Origin is refused
+        r = bare.post(path, json={}, headers={"X-Maskbox": "1", "Origin": "https://evil.example"})
+        assert r.status_code == 403
+        r = bare.post(path, json={}, headers={"X-Maskbox": "1", "Origin": "null"})
+        assert r.status_code == 403
+        r = bare.delete("/api/audit")
+        assert r.status_code == 403
+
+
+def test_same_origin_writes_and_reads_still_work(client) -> None:
+    c, *_ = client
+    from vault_api import main as main_mod
+
+    with TestClient(main_mod.app) as bare:
+        assert bare.get("/api/vault/meta").status_code == 200  # reads need no header
+        ok = bare.post(
+            "/api/tokens",
+            json={"label": "x"},
+            headers={"X-Maskbox": "1", "Origin": "http://testserver"},
+        )
+        assert ok.status_code == 201

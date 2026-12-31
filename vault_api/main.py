@@ -245,6 +245,36 @@ DASHBOARD_CSP = (
 )
 
 
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+TRUSTED_ORIGINS = {
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+}
+
+
+@app.middleware("http")
+async def csrf_guard(request, call_next):
+    """Block cross-site writes (a drive-by form or text/plain POST could wipe the vault).
+
+    Every state-changing /api call must carry X-Maskbox: 1. Browsers only send a custom
+    header cross-origin after a CORS preflight, which other sites fail. A present Origin
+    must also be this server or a trusted dev origin.
+    """
+    if request.method in WRITE_METHODS and request.url.path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        if origin and origin != "null":
+            own = f"{request.url.scheme}://{request.headers.get('host', '')}"
+            if origin != own and origin not in TRUSTED_ORIGINS:
+                return JSONResponse(status_code=403, content={"detail": "Cross-site request blocked."})
+        elif origin == "null":
+            return JSONResponse(status_code=403, content={"detail": "Cross-site request blocked."})
+        if request.headers.get("x-maskbox") != "1":
+            return JSONResponse(status_code=403, content={"detail": "Missing X-Maskbox header."})
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def security_headers(request, call_next):
     # Decrypted values only ever exist in this page, so lock it down: no third-party
