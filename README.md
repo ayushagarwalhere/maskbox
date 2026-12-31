@@ -1,5 +1,9 @@
 # maskbox
 
+[![CI](https://github.com/ayushagarwalhere/maskbox/actions/workflows/ci.yml/badge.svg)](https://github.com/ayushagarwalhere/maskbox/actions/workflows/ci.yml)
+[![Zero-leak isolation](https://github.com/ayushagarwalhere/maskbox/actions/workflows/isolation.yml/badge.svg)](https://github.com/ayushagarwalhere/maskbox/actions/workflows/isolation.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 > **Your AI remembers *who* is who—without ever learning *who they actually are*.**
 
 **maskbox** is a local-first, zero-knowledge **Personal Alias Vault + MCP Server** that separates your sensitive real-world facts (names, phone numbers, addresses, salaries, policy numbers) from the safe context your AI actually needs to help you (roles, tone preferences, relationships, ratios, and temporary reminders).
@@ -141,6 +145,28 @@ maskbox/
 ## Naming Note
 
 Named **maskbox** deliberately to avoid confusion with **AliasVault** (an unrelated open-source password manager and email-alias generator).
+
+---
+
+## Install
+
+From a clone (Python 3.11+):
+
+```bash
+git clone https://github.com/ayushagarwalhere/maskbox.git && cd maskbox
+pip install -e .
+maskbox up              # dashboard http://127.0.0.1:8000, MCP http://127.0.0.1:8001/mcp
+maskbox mcp --stdio     # MCP server for Claude Desktop / Cursor
+maskbox version
+```
+
+Or with Docker (MCP container gets `aliases.db` read-only and no vault volume):
+
+```bash
+docker compose up --build
+```
+
+See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerability, [CONTRIBUTING.md](CONTRIBUTING.md) for dev setup and the isolation rule, and [CHANGELOG.md](CHANGELOG.md) for releases.
 
 ---
 
