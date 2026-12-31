@@ -77,12 +77,16 @@ def test_dashboard_end_to_end(server, browser, tmp_path) -> None:
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
     ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=server)
     page = ctx.new_page()
+    # Key derivation (600k PBKDF2 rounds) is slow on a busy machine
+    page.set_default_timeout(90_000)
+    page.set_default_navigation_timeout(90_000)
     errors: list[str] = []
     page.on("console", lambda m: m.type == "error" and errors.append(m.text))
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     # --- first-run onboarding ---
-    page.goto(server + "/")
+    page.goto(server + "/", wait_until="domcontentloaded")
+    page.locator('.step[data-step="welcome"]').wait_for()
     page.get_by_role("button", name="Set up my vault").click()
     page.get_by_text("Once it's in ChatGPT or Claude, the model saw it").wait_for()
     page.get_by_role("button", name="Got it, continue").click()
@@ -121,12 +125,45 @@ def test_dashboard_end_to_end(server, browser, tmp_path) -> None:
     page.locator(".token-btn", has_text="[[BOSS]]").wait_for()
     assert "Priya Nair" in page.locator("#alias-list").inner_text()
 
+    # --- the alias name is AI-visible: a real name in it must be blocked ---
+    page.locator("#view-vault").get_by_role("button", name="Add alias").click()
+    page.fill("#f-token", "SUNITA-rao")
+    page.fill("#f-full", "Sunita Rao")
+    page.fill("#f-safe-note", "Prefers email")
+    assert page.is_disabled("#save-alias-btn")
+    assert "alias name gives away a real value" in page.locator("#safe-note-lint").inner_text()
+    page.fill("#f-token", "NEW_BOSS")
+    assert page.is_enabled("#save-alias-btn")
+    page.locator("#alias-dialog [data-close]").first.click()
+    leaks = page.evaluate(
+        """async () => {
+          const { tokenLeaks, assessExposure } = await import('/static/exposure.js');
+          const vault = [{ token: '[[SUNITA_RAO]]', pack: 'work', safe_note: '', secret: { full: 'Sunita Rao', first: 'Sunita' } }];
+          return {
+            under: tokenLeaks('[[SUNITA_RAO]]', vault).map(l => l.severity),
+            first: tokenLeaks('[[ASK_SUNITA]]', [], { full: 'Sunita Rao', first: 'Sunita' }).map(l => l.severity),
+            clean: tokenLeaks('[[PERSON_1]]', vault).length,
+            score: assessExposure({ aliases: vault }).findings[0].severity,
+          };
+        }"""
+    )
+    assert leaks["under"] and set(leaks["under"]) == {"critical"}  # full value and short form both match
+    assert leaks["first"] == ["critical"] and leaks["clean"] == 0 and leaks["score"] == "critical"
+
     # --- scrub ---
     page.click('.nav-btn[data-view="scrub"]')
     page.locator("#view-scrub").get_by_role("button", name="Sample").click()
     scrubbed = page.locator("#scrub-preview").inner_text()
     assert "[[LANDLORD]]" in scrubbed and "Rajesh Verma" not in scrubbed
     assert "+91 98200" not in scrubbed
+    page.click("#copy-scrub-btn")
+    # "Make alias" for a visible name suggests a neutral handle, never the name itself
+    page.fill("#scrub-input", "Please loop in Sunita Rao on this.")
+    page.get_by_role("button", name="Make alias").first.click()
+    assert page.input_value("#f-token") == "PERSON_1"
+    assert page.input_value("#f-full") == "Sunita Rao"
+    page.locator("#alias-dialog [data-close]").first.click()
+    page.locator("#view-scrub").get_by_role("button", name="Sample").click()
     page.click("#copy-scrub-btn")
     assert "[[LANDLORD]]" in page.evaluate("navigator.clipboard.readText()")
 
@@ -162,9 +199,23 @@ def test_dashboard_end_to_end(server, browser, tmp_path) -> None:
     text = saved.read_text(encoding="utf-8")
     assert saved.suffix == ".maskbox" and "maskbox-e2ee-v1" in text and "Rajesh" not in text
 
+    # --- passphrase change re-opens a temporary exportable key; the live one is not extractable ---
+    assert page.evaluate(
+        "import('/static/crypto.js').then(m => m.createVaultHeader('throwaway-pass')).then(h => h.dek.extractable)"
+    ) is False
+    page.fill("#cur-pass", "demo-maskbox-vault")
+    page.fill("#new-pass", "a new long passphrase")
+    page.get_by_role("button", name="Change", exact=True).click()
+    page.get_by_text("Passphrase changed.").wait_for()
+
     # --- lock clears the session ---
     page.click("#lock-btn")
     page.locator('.step[data-step="unlock"]').wait_for()
+    page.fill("#unlock-pass", "a new long passphrase")
+    page.click("#unlock-submit-btn")
+    page.locator("#app").wait_for()
+    page.click('.nav-btn[data-view="vault"]')
+    page.locator(".token-btn", has_text="[[BOSS]]").wait_for()
 
     assert not errors, errors
     ctx.close()

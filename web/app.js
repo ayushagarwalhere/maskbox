@@ -8,7 +8,7 @@ import {
 } from "/static/crypto.js";
 import { DEMO_ALIASES, DEMO_PASSPHRASE, SAMPLE_AI_DRAFT, SAMPLE_RAW_EMAIL } from "/static/demo.js";
 import { computeSafeRatio, lintSafeNote, scrubText, unmaskText } from "/static/privacy.js";
-import { assessExposure, findRealValuesInAudit, inspectAlias, passphraseStrength, tokensInPayload } from "/static/exposure.js";
+import { assessExposure, findRealValuesInAudit, inspectAlias, passphraseStrength, tokenLeaks, tokensInPayload } from "/static/exposure.js";
 
 // The DEK and every decrypted value live only in this object, in memory.
 const state = {
@@ -65,7 +65,8 @@ function toast(msg, isError = false) {
 async function api(path, options = {}) {
   const res = await fetch(path, {
     ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    // X-Maskbox makes every write a CORS "non-simple" request; the server rejects writes without it (CSRF guard)
+    headers: { "Content-Type": "application/json", "X-Maskbox": "1", ...(options.headers || {}) },
   });
   const text = await res.text();
   let data = {};
@@ -395,7 +396,9 @@ async function refreshAliases() {
     let secret = { full: "", first: "", phone: "", email: "", extra: "" };
     if (row.ciphertext_b64 && state.dek) {
       try {
-        secret = await decryptSecretPayload(state.dek, row.ciphertext_b64, row.iv_b64, row.aad);
+        // Rebuild the AAD here instead of trusting row.aad, so a tampered server cannot
+        // swap two aliases' ciphertexts. Same "[[TOKEN]]:secret" format the vault always used.
+        secret = await decryptSecretPayload(state.dek, row.ciphertext_b64, row.iv_b64, `${row.token}:secret`);
       } catch {
         // AAD mismatch or wrong key: show it rather than hide it
         secret = { ...secret, error: true };
@@ -652,6 +655,11 @@ function openAlias(entry = null, prefill = {}) {
   (entry ? $("f-safe-note") : $("f-token").value ? $("f-full") : $("f-token")).focus();
 }
 
+function typedToken() {
+  const raw = $("f-token").value.trim().toUpperCase().replace(/^\[\[|\]\]$/g, "").replace(/\s+/g, "_");
+  return raw ? `[[${raw}]]` : "";
+}
+
 function editorSecret() {
   return {
     full: $("f-full").value.trim(),
@@ -667,7 +675,7 @@ function lintEditor() {
   const box = $("safe-note-lint");
   // Same checks as the Privacy page, so the editor and the score never disagree
   const draft = {
-    token: state.editing || "this alias",
+    token: state.editing || typedToken() || "this alias",
     pack: $("f-pack").value.trim().toLowerCase(),
     safe_note: $("f-safe-note").value,
     ratio_label: $("f-ratio").value,
@@ -701,6 +709,11 @@ async function saveAlias(e) {
     return $("f-pack").focus();
   }
   const secret = editorSecret();
+  const nameLeak = tokenLeaks(token, state.aliases.filter((a) => a.token !== state.editing), secret).find((l) => l.severity === "critical");
+  if (nameLeak) {
+    toast(`The alias name contains the ${nameLeak.field} of ${nameLeak.owner}. Pick a neutral name like PERSON_1.`, true);
+    return $("f-token").focus();
+  }
   if (!secret.full) {
     toast("Add the real name or value. It stays encrypted here.", true);
     return $("f-full").focus();
@@ -763,6 +776,14 @@ async function deleteAlias(token) {
 const NAME_STOP = new Set(
   "I A An The This That These Those Hi Hello Dear Thanks Thank Best Regards Kind Cheers Sincerely Also Before After Please Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September October November December Mr Mrs Ms Dr".split(" ")
 );
+
+/** A neutral alias name. Never derived from the real name, which would hand it to the AI. */
+function neutralAliasName() {
+  const used = new Set(state.aliases.map((a) => a.token));
+  let n = 1;
+  while (used.has(`[[PERSON_${n}]]`)) n++;
+  return `PERSON_${n}`;
+}
 
 /** Capitalised words that look like a name and aren't aliases yet. A heuristic, so the UI says "looks like". */
 export function possibleNames(text) {
@@ -1146,13 +1167,22 @@ async function importBackup(e) {
 
 async function rotatePassphrase(e) {
   e.preventDefault();
+  const current = $("cur-pass").value;
   const pass = $("new-pass").value;
   if (pass.length < 8) return toast("Use at least 8 characters.", true);
+  let exportable;
   try {
-    const updated = await rewrapDekWithPassphrase(state.dek, pass);
+    // The unlocked key is non-extractable, so re-open an exportable copy just for this re-wrap.
+    // Either the current passphrase or the recovery key works.
+    exportable = await unlockVaultWithPassphrase(state.meta, current, true).catch(() => unlockVaultWithRecovery(state.meta, current, true));
+  } catch {
+    return toast("Current passphrase or recovery key is wrong.", true);
+  }
+  try {
+    const updated = await rewrapDekWithPassphrase(exportable, pass);
     await api("/api/vault/passphrase", { method: "PUT", body: JSON.stringify(updated) });
     state.meta = { ...state.meta, ...updated };
-    $("new-pass").value = "";
+    $("cur-pass").value = $("new-pass").value = "";
     toast("Passphrase changed.");
   } catch (err) {
     toast(err.message, true);
@@ -1254,7 +1284,7 @@ function bind() {
         return a && openAlias(a);
       }
       if (d.delete) return await deleteAlias(d.delete);
-      if (d.addName) return openAlias(null, { token: d.addName.toUpperCase().replace(/[^A-Z0-9]+/g, "_"), full: d.addName });
+      if (d.addName) return openAlias(null, { token: neutralAliasName(), full: d.addName });
       if (d.revoke) {
         await api(`/api/tokens/${encodeURIComponent(d.revoke)}/revoke`, { method: "POST" });
         await refreshTokens();
@@ -1314,7 +1344,7 @@ function bind() {
   });
 
   $("alias-form").addEventListener("submit", saveAlias);
-  ["f-safe-note", "f-ratio", "f-tags", "f-pack", "f-full", "f-first", "f-phone", "f-email"].forEach((id) => $(id).addEventListener("input", lintEditor));
+  ["f-token", "f-safe-note", "f-ratio", "f-tags", "f-pack", "f-full", "f-first", "f-phone", "f-email"].forEach((id) => $(id).addEventListener("input", lintEditor));
 
   $("scrub-input").addEventListener("input", renderScrub);
   $("scrub-regex-toggle").addEventListener("change", renderScrub);

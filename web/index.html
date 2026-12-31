@@ -178,10 +178,10 @@
           <span id="mcp-lock-pill" class="chip danger" hidden>MCP locked</span>
         </div>
         <div class="topbar-actions">
-          <button id="blur-btn" class="btn icon-btn" aria-pressed="false" title="Hide real values while screen sharing"><svg class="i" aria-hidden="true"><use href="#i-eye-off"/></svg><span class="lbl">Hide values</span></button>
+          <button id="blur-btn" class="btn icon-btn" aria-pressed="false" aria-label="Hide real values" title="Hide real values while screen sharing"><svg class="i" aria-hidden="true"><use href="#i-eye-off"/></svg><span class="lbl">Hide values</span></button>
           <button id="theme-btn" class="btn icon-btn" title="Switch light or dark" aria-label="Switch light or dark"><svg class="i" aria-hidden="true"><use id="theme-icon" href="#i-moon"/></svg></button>
-          <button id="lock-btn" class="btn icon-btn" title="Lock (clears keys from memory)"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span class="lbl">Lock</span></button>
-          <button class="btn icon-btn danger" data-action="panic" title="Revoke every MCP token now"><svg class="i" aria-hidden="true"><use href="#i-panic"/></svg><span class="lbl">Panic lock</span></button>
+          <button id="lock-btn" class="btn icon-btn" aria-label="Lock vault" title="Lock (clears keys from memory)"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span class="lbl">Lock</span></button>
+          <button class="btn icon-btn danger" data-action="panic" aria-label="Panic lock: revoke every MCP token" title="Revoke every MCP token now"><svg class="i" aria-hidden="true"><use href="#i-panic"/></svg><span class="lbl">Panic lock</span></button>
         </div>
       </header>
 
@@ -423,6 +423,8 @@
               <h3 class="h4">Change passphrase</h3>
               <p class="fine">Re-wraps the vault key. Aliases aren't re-encrypted and your recovery key keeps working.</p>
               <form id="rotate-form" class="row gap wrap">
+                <label for="cur-pass" class="sr-only">Current passphrase or recovery key</label>
+                <input id="cur-pass" type="password" autocomplete="current-password" placeholder="Current passphrase or recovery key" required class="grow" />
                 <label for="new-pass" class="sr-only">New passphrase</label>
                 <input id="new-pass" type="password" autocomplete="new-password" minlength="8" placeholder="New passphrase" required class="grow" />
                 <button type="submit" class="btn">Change</button>
