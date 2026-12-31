@@ -39,6 +39,8 @@ WIDGET_PATH = Path(__file__).resolve().parent / "widget.html"
 # Bump the version suffix whenever widget.html changes; ChatGPT caches templates by URI.
 WIDGET_URI = "ui://widget/maskbox-cards-v2.html"
 WIDGET_MIME = "text/html;profile=mcp-app"
+# The one OAuth scope; pack limits ride on the token's allowed_packs, set on the consent screen.
+OAUTH_SCOPE = "aliases:read"
 
 # Set for the duration of one tool call when a bearer token narrows pack scope.
 _TOKEN_PACKS: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
@@ -111,7 +113,7 @@ def _authorize() -> str | None:
     presented = (_REQUEST_TOKEN.get() or os.getenv("MASKBOX_MCP_TOKEN", "")).strip()
 
     if not presented:
-        if locked or active:
+        if locked or active or _auth_required():
             return (
                 "MCP access requires a maskbox token (Authorization: Bearer header "
                 "or MASKBOX_MCP_TOKEN). Issue one in the dashboard."
@@ -125,6 +127,13 @@ def _authorize() -> str | None:
     )
     if locked or not match or match.get("revoked"):
         return "MCP token is unknown or revoked. Issue a new token in the dashboard."
+    # OAuth access tokens carry an expiry and the MCP URL they were issued for (RFC 8707).
+    if match.get("expires_at") and _is_expired(match["expires_at"]):
+        return "MCP token has expired. Refresh it or reconnect the app."
+    if match.get("resource") and _norm_url(str(match["resource"])) != _norm_url(_resource_url()):
+        return "MCP token was issued for a different server."
+    if match.get("kind") == "oauth" and OAUTH_SCOPE not in str(match.get("scope", "")).split():
+        return "MCP token lacks the aliases:read scope."
 
     packs_raw = str(match.get("allowed_packs") or "*").strip()
     if not packs_raw or packs_raw == "*":
@@ -133,6 +142,59 @@ def _authorize() -> str | None:
         packs = [p.strip().lower() for p in packs_raw.split(",") if p.strip()]
         _TOKEN_PACKS.set(packs or ["*"])
     return None
+
+
+def _auth_required() -> bool:
+    """Hosted deployments never fall back to open local mode, even before any token exists."""
+    return os.getenv("MASKBOX_HOSTED", "").strip().lower() in {"1", "true", "yes"}
+
+
+def _norm_url(url: str) -> str:
+    parts = urlsplit(url.strip())
+    return f"{parts.scheme.lower()}://{parts.netloc.lower()}{parts.path.rstrip('/')}"
+
+
+def _public_url() -> str:
+    return os.getenv("MASKBOX_PUBLIC_URL", "").strip().rstrip("/")
+
+
+def _resource_url() -> str:
+    """This server's canonical MCP URL: the audience OAuth tokens must name."""
+    explicit = os.getenv("MASKBOX_MCP_RESOURCE", "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    return f"{_public_url()}/mcp" if _public_url() else "http://localhost:8001/mcp"
+
+
+def _auth_server_url() -> str:
+    explicit = os.getenv("MASKBOX_AUTH_SERVER_URL", "").strip().rstrip("/")
+    return explicit or _public_url() or "http://localhost:8000"
+
+
+def _resource_metadata_url() -> str:
+    # RFC 9728: insert the well-known segment between host and path.
+    parts = urlsplit(_resource_url())
+    return f"{parts.scheme}://{parts.netloc}/.well-known/oauth-protected-resource{parts.path}"
+
+
+def protected_resource_metadata() -> dict[str, Any]:
+    return {
+        "resource": _resource_url(),
+        "authorization_servers": [_auth_server_url()],
+        "scopes_supported": [OAUTH_SCOPE],
+        "bearer_methods_supported": ["header"],
+        "resource_name": "maskbox",
+        "resource_documentation": f"{_auth_server_url()}/project-docs/CHATGPT-APP.md",
+    }
+
+
+def www_authenticate(error: str | None = None, description: str = "") -> str:
+    parts = [f'resource_metadata="{_resource_metadata_url()}"', f'scope="{OAUTH_SCOPE}"']
+    if error:
+        parts.append(f'error="{error}"')
+        if description:
+            parts.append('error_description="' + description.replace('"', "'") + '"')
+    return "Bearer " + ", ".join(parts)
 
 
 def _deny_if_unauthorized(tool: str, args: dict[str, Any]) -> dict[str, Any] | None:
@@ -622,6 +684,7 @@ def _widget_meta(invoking: str, invoked: str) -> dict[str, Any]:
         "openai/toolInvocation/invoking": invoking,
         "openai/toolInvocation/invoked": invoked,
         "openai/widgetAccessible": False,
+        "securitySchemes": [{"type": "oauth2", "scopes": [OAUTH_SCOPE]}],
     }
 
 
@@ -744,7 +807,49 @@ def build_mcp_server():
         _bind_request_token(ctx)
         return query_propose_note(token=token, proposed_note=proposed_note, reason=reason)
 
+    async def resource_metadata(_request):
+        from starlette.responses import JSONResponse
+
+        return JSONResponse(protected_resource_metadata(), headers={"Access-Control-Allow-Origin": "*"})
+
+    for path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
+        server.custom_route(path, methods=["GET"])(resource_metadata)
+
     return server
+
+
+def guard_http(app):
+    """ASGI wrapper: every /mcp request needs a valid token once access control is on.
+
+    Answers 401 with a WWW-Authenticate challenge pointing at the protected-resource
+    metadata, so OAuth clients (ChatGPT) can discover the authorization server.
+    """
+
+    async def guarded(scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/mcp") and scope["method"] != "OPTIONS":
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            auth = headers.get("authorization", "")
+            bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            reset = _REQUEST_TOKEN.set(bearer or None)
+            try:
+                message = _authorize()
+            finally:
+                _REQUEST_TOKEN.reset(reset)
+                _TOKEN_PACKS.set(None)
+            if message:
+                from starlette.responses import JSONResponse
+
+                error = "invalid_token" if bearer else None
+                response = JSONResponse(
+                    {"error": error or "unauthorized", "error_description": message},
+                    status_code=401,
+                    headers={"WWW-Authenticate": www_authenticate(error, message if bearer else "")},
+                )
+                await response(scope, receive, send)
+                return
+        await app(scope, receive, send)
+
+    return guarded
 
 
 def _transport_security():
@@ -752,6 +857,11 @@ def _transport_security():
 
     # Public tunnel hostnames must be listed, or the SDK's DNS-rebinding guard returns 421.
     extra = [h.strip() for h in os.getenv("MASKBOX_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    # The hosted domain (MASKBOX_PUBLIC_URL / MASKBOX_MCP_RESOURCE) is always allowed.
+    for url in (_public_url(), os.getenv("MASKBOX_MCP_RESOURCE", "")):
+        host = urlsplit(url.strip()).netloc
+        if host and host not in extra:
+            extra.append(host)
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *extra],
@@ -774,6 +884,11 @@ def main() -> None:
     server = build_mcp_server()
     if args.transport == "stdio":
         server.run(transport="stdio")
+    elif args.transport == "streamable-http":
+        import uvicorn
+
+        app = server.streamable_http_app(transport_security=_transport_security(), host=args.host)
+        uvicorn.run(guard_http(app), host=args.host, port=args.port, log_level="info")
     else:
         server.run(
             transport=args.transport,
