@@ -139,26 +139,83 @@ def test_draft_with_aliases_guidance_and_fragment_only_link(env) -> None:
     assert "&" not in url.fragment  # dashboard splits the fragment on '&'
 
 
-def test_privacy_check_flags_pii_without_echoing_it(env) -> None:
-    text = (
-        "Call Rajesh on +1 415 555 0134 or mail rajesh.verma@example.com. "
-        "Rent is ₹45,000, PAN ABCDE1234F, pay to rajesh@ybl."
-    )
+PII_CASES = [
+    ("+91 98765 43210", "phone"),
+    ("+919876543210", "phone"),
+    ("09876543210", "phone"),
+    ("9876543210", "phone"),
+    ("+1 415 555 0134", "phone"),
+    ("+44 20 7946 0958", "phone"),
+    ("(415) 555-0134", "phone"),
+    ("4111 1111 1111 1111", "card"),
+    ("5500-0000-0000-0004", "card"),
+    ("4111 1111 1111 1112", "account_number"),  # fails Luhn, still scrubbed whole
+    ("2345 6789 0123", "aadhaar"),
+    ("2345-6789-0123", "aadhaar"),
+    ("ABCDE1234F", "pan"),
+    ("HDFC0001234", "ifsc"),
+    ("rajesh@ybl", "upi"),
+    ("rajesh.verma@okhdfcbank", "upi"),
+    ("rajesh.verma@example.com", "email"),
+    ("123-45-6789", "ssn"),
+    ("DE89370400440532013000", "iban"),
+    ("123456789012345", "account_number"),
+    ("₹45,000", "currency"),
+]
+
+
+def _digit_runs(raw: str) -> list[str]:
+    import re
+
+    return [d for d in re.findall(r"\d+", raw) if len(d) >= 3]
+
+
+@pytest.mark.parametrize("value,kind", PII_CASES)
+def test_privacy_check_catches_each_format_whole(env, value: str, kind: str) -> None:
+    res = mcp_srv.query_privacy_check(f"Please note: {value}. Thanks")["privacy_check"]
+    assert [f["kind"] for f in res["findings"]] == [kind]
+    scrubbed = res["scrubbed_text"]
+    assert scrubbed.startswith("Please note: [[TEMP_") and scrubbed.endswith("]]. Thanks")
+    for run in _digit_runs(value):
+        assert run not in scrubbed
+    assert value not in json.dumps(res, ensure_ascii=False)
+
+
+def test_privacy_check_mixed_text_leaves_no_digits_and_logs_metadata_only(env) -> None:
+    values = [v for v, _ in PII_CASES]
+    text = "Details: " + "; ".join(values) + "."
     res = mcp_srv.query_privacy_check(text)["privacy_check"]
-    kinds = [f["kind"] for f in res["findings"]]
-    assert kinds == ["email", "phone", "pan", "upi", "currency"]
     assert res["status"] == "flagged"
-    assert "[[TEMP_EMAIL_1]]" in res["scrubbed_text"]
     assert "already sent to the chat" in res["note"]
-
     out = json.dumps(res, ensure_ascii=False)
-    for raw in ["555 0134", "rajesh.verma@example.com", "ABCDE1234F", "rajesh@ybl", "45,000"]:
-        assert raw not in out
-    audit = (env.tmp / "audit.jsonl").read_text(encoding="utf-8")
-    assert "0134" not in audit and "example.com" not in audit
+    for v in values:
+        assert v not in out
+        for run in _digit_runs(v):
+            assert run not in res["scrubbed_text"], run
 
-    clean = mcp_srv.query_privacy_check("Draft a note to [[LANDLORD]] about the lease.")["privacy_check"]
-    assert clean["status"] == "clean" and clean["findings"] == []
+    clean = mcp_srv.query_privacy_check("Meeting in room 1204 at 10:30 on 2026-01-15 about [[LANDLORD]].")
+    assert clean["privacy_check"]["status"] == "clean"
+
+    draft = "Hi [[LANDLORD:first]], secret plan: offer 5% on the 3rd. [[NOBODY]]"
+    drafted = mcp_srv.query_draft_with_aliases(draft)
+    mcp_srv.query_draft_with_aliases()
+
+    audit = (env.tmp / "audit.jsonl").read_text(encoding="utf-8")
+    assert "secret plan" not in audit and "draft=" not in audit and drafted["unmask_url"] not in audit
+    assert "Details" not in audit and "TEMP_" not in audit
+    # Timestamps hold short digit runs, so compare whole values and their joined digits.
+    for v in values:
+        assert v not in audit and json.dumps(v)[1:-1] not in audit
+        digits = "".join(ch for ch in v if ch.isdigit())
+        if len(digits) >= 7:
+            assert digits not in audit, v
+    events = [json.loads(line) for line in audit.splitlines()]
+    pc = next(e for e in events if e["tool"] == "privacy_check")
+    assert pc["args"] == {"text_chars": len(text)}
+    assert pc["payload"]["counts"]["phone"] == 7 and pc["payload"]["counts"]["card"] == 2
+    dw = [e for e in events if e["tool"] == "draft_with_aliases"]
+    assert dw[0]["payload"] == {"mode": "check", "tokens_used": 1, "unknown_tokens": 1}
+    assert dw[1]["payload"] == {"mode": "guidance", "available_tokens": 2}
 
 
 def _run(coro):
@@ -194,8 +251,9 @@ def test_mcp_protocol_tools_widget_and_no_secret_leak(env) -> None:
         assert ann is not None and ann.open_world_hint is False and ann.destructive_hint is False
         assert ann.read_only_hint is (name != "propose_note")
         assert tool.description
-    for name in ["list_aliases", "get_alias_context", "draft_with_aliases", "privacy_check"]:
+    for name in tools:
         meta = tools[name].meta
+        assert meta["openai/toolInvocation/invoking"] and meta["openai/toolInvocation/invoked"]
         assert meta["ui"]["resourceUri"] == mcp_srv.WIDGET_URI
         assert meta["openai/outputTemplate"] == mcp_srv.WIDGET_URI
 
@@ -207,6 +265,8 @@ def test_mcp_protocol_tools_widget_and_no_secret_leak(env) -> None:
     assert content.meta["ui"]["csp"] == {"connectDomains": [], "resourceDomains": []}
     assert content.meta["openai/widgetCSP"]["connect_domains"] == []
     assert content.meta["openai/widgetDescription"]
+    assert content.meta["ui"]["domain"] == "http://localhost:8000"
+    assert content.meta["openai/widgetDomain"] == content.meta["ui"]["domain"]
 
     for name, result in calls.items():
         assert not result.is_error, name
