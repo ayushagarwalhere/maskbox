@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -332,6 +333,9 @@ async def csrf_guard(request, call_next):
 OAUTH_CORS_PATHS = ("/.well-known/oauth-authorization-server", "/oauth/register", "/oauth/token", "/oauth/revoke")
 
 
+API_DOC_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+
+
 @app.middleware("http")
 async def owner_guard(request, call_next):
     """Hosted mode: the dashboard API and page need the owner's session cookie."""
@@ -341,6 +345,8 @@ async def owner_guard(request, call_next):
             return JSONResponse(status_code=401, content={"detail": "Sign in first.", "login_required": True})
         if path == "/":
             return RedirectResponse("/owner/login", status_code=303)
+        if path in API_DOC_PATHS:
+            return JSONResponse(status_code=401, content={"detail": "Sign in first.", "login_required": True})
     return await call_next(request)
 
 
@@ -377,6 +383,12 @@ async def security_headers(request, call_next):
 # ---------------------------------------------------------------------------
 # Health & Info
 # ---------------------------------------------------------------------------
+
+
+@app.get("/healthz")
+def healthz() -> dict[str, str]:
+    """Liveness only, no data: open in hosted mode for container and Fly health checks."""
+    return {"status": "ok"}
 
 
 @app.get("/api/health")
@@ -521,6 +533,30 @@ def proposals_log_path() -> Path:
     return AUDIT_LOG_PATH.parent / "mcp_proposals.jsonl"
 
 
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write via a temp file in the same directory, fsync, then rename over the target.
+
+    The MCP server re-reads these files on every call; it must never see half a file.
+    """
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        for attempt in range(50):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                # Windows refuses to replace a file another process has open; retry briefly.
+                if attempt == 49:
+                    raise
+                time.sleep(0.01)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def publish_mcp_access(locked: bool | None = None) -> None:
     """Write token hashes and the panic lock to a file the MCP server can read.
 
@@ -566,7 +602,7 @@ def publish_mcp_access(locked: bool | None = None) -> None:
             for row in oauth_rows
         ],
     }
-    ACCESS_FILE_PATH.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    atomic_write_text(ACCESS_FILE_PATH, json.dumps(document, indent=2))
 
 
 def ingest_mcp_proposals() -> int:
@@ -939,7 +975,7 @@ def panic_revoke_tokens() -> dict[str, Any]:
     revoked_count += oauth.revoke_all_grants()
 
     control_file = AUDIT_LOG_PATH.parent / "mcp_control.json"
-    control_file.write_text(json.dumps({"revoked_at": now}, indent=2), encoding="utf-8")
+    atomic_write_text(control_file, json.dumps({"revoked_at": now}, indent=2))
     publish_mcp_access(locked=True)
     return {"revoked_count": revoked_count, "revoked_at": now}
 

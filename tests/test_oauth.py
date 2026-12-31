@@ -480,3 +480,183 @@ def test_password_hash_roundtrip(stack) -> None:
     assert stack.oauth.verify_password("a long owner password", encoded)
     assert not stack.oauth.verify_password("A long owner password", encoded)
     assert not stack.oauth.verify_password("x", "garbage")
+
+
+# ---------------------------------------------------------------------------
+# Fail closed on a missing or unreadable access manifest
+# ---------------------------------------------------------------------------
+
+
+def _unauth_list(stack) -> dict:
+    mcp_srv._REQUEST_TOKEN.set(None)
+    return mcp_srv.query_list_aliases(db_path=stack.paths["ALIASES_DB_PATH"])
+
+
+def test_missing_manifest_open_only_in_explicit_local_mode(stack, monkeypatch) -> None:
+    stack.paths["ACCESS_FILE_PATH"].unlink()
+    mcp_srv._LAST_GOOD.update(path=None, data=None)
+    # Explicit local open mode: no file, not hosted, nothing configured.
+    assert sorted(a["token"] for a in _unauth_list(stack)["aliases"]) == ["[[BOSS]]", "[[MOM]]"]
+    # Any configured auth turns a missing file into a denial.
+    monkeypatch.setenv("MASKBOX_MCP_TOKEN", "mbx_whatever")
+    assert "not found" in _unauth_list(stack)["error"]
+    monkeypatch.delenv("MASKBOX_MCP_TOKEN")
+    monkeypatch.setenv("MASKBOX_PUBLIC_URL", "https://maskbox.example")
+    assert "error" in _unauth_list(stack)
+    monkeypatch.delenv("MASKBOX_PUBLIC_URL")
+    monkeypatch.setenv("MASKBOX_HOSTED", "1")
+    assert "error" in _unauth_list(stack)
+    res = _mcp_call(stack.mcp, None, "list_aliases")
+    assert res.status_code == 401 and "resource_metadata=" in res.headers["www-authenticate"]
+    # A presented bearer cannot be checked without the file: denied too.
+    monkeypatch.delenv("MASKBOX_HOSTED")
+    assert _mcp_call(stack.mcp, "mbx_anything", "list_aliases").status_code == 401
+
+
+def test_truncated_manifest_denies(stack, monkeypatch) -> None:
+    monkeypatch.setenv("MASKBOX_HOSTED", "1")
+    access = stack.paths["ACCESS_FILE_PATH"]
+    full = access.read_text()
+    mcp_srv._LAST_GOOD.update(path=None, data=None)
+    for broken in (full[: len(full) // 2], "", "[]"):
+        access.write_text(broken)
+        assert _mcp_call(stack.mcp, None, "list_aliases").status_code == 401
+        assert "unreadable" in _unauth_list(stack)["error"]
+    # Not hosted either: a broken file never means open.
+    monkeypatch.delenv("MASKBOX_HOSTED")
+    access.write_text(full[:10])
+    assert "error" in _unauth_list(stack)
+
+
+def test_unreadable_manifest_uses_last_good_briefly_then_denies(stack, monkeypatch) -> None:
+    _, tokens = _connect(stack.api, ["work"])
+    good = _tool_result(_mcp_call(stack.mcp, tokens["access_token"], "list_aliases"))
+    assert [a["token"] for a in good["aliases"]] == ["[[BOSS]]"]
+    stack.paths["ACCESS_FILE_PATH"].write_text('{"locked": fal')
+    # Within the grace window the last good list is used (token still checked).
+    assert _mcp_call(stack.mcp, tokens["access_token"], "list_aliases").status_code == 200
+    assert _mcp_call(stack.mcp, None, "list_aliases").status_code == 401
+    monkeypatch.setattr(mcp_srv, "MANIFEST_GRACE_SECONDS", 0.0)
+    assert _mcp_call(stack.mcp, tokens["access_token"], "list_aliases").status_code == 401
+
+
+def test_publish_read_race_never_opens(stack, monkeypatch) -> None:
+    import threading
+
+    _connect(stack.api, ["work"])  # an active token exists, so unauthenticated calls must fail
+    monkeypatch.setenv("MASKBOX_HOSTED", "1")
+    stop = threading.Event()
+    errors: list[BaseException] = []
+
+    def publisher() -> None:
+        try:
+            while not stop.is_set():
+                stack.main.publish_mcp_access()
+        except BaseException as exc:  # surface failures in the main thread
+            errors.append(exc)
+
+    threads = [threading.Thread(target=publisher) for _ in range(2)]
+    for t in threads:
+        t.start()
+    try:
+        results = [mcp_srv._authorize() for _ in range(1500)]
+    finally:
+        stop.set()
+        for t in threads:
+            t.join()
+    assert not errors
+    assert all(results), "an unauthenticated call was allowed during a publish"
+    # Atomic publish: readers always see a whole file.
+    states = {mcp_srv._load_access_manifest()[0] for _ in range(50)}
+    assert states == {"ok"}
+
+
+def test_publish_is_atomic(stack) -> None:
+    folder = stack.paths["ACCESS_FILE_PATH"].parent
+    stack.main.publish_mcp_access()
+    assert not [p for p in folder.iterdir() if p.name.endswith(".tmp")]
+    json.loads(stack.paths["ACCESS_FILE_PATH"].read_text())
+
+
+def test_mcp_resource_falls_back_to_mcp_public_url(monkeypatch) -> None:
+    for var in ("MASKBOX_MCP_RESOURCE", "MASKBOX_PUBLIC_URL"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("MASKBOX_MCP_PUBLIC_URL", "https://mcp.example/mcp/")
+    from vault_api import oauth as oauth_mod
+
+    assert mcp_srv._resource_url() == oauth_mod.expected_resource() == "https://mcp.example/mcp"
+
+
+# ---------------------------------------------------------------------------
+# Consent never pre-ticks, login lockout keys, health and docs in hosted mode
+# ---------------------------------------------------------------------------
+
+
+def test_consent_starts_unticked_and_warns_on_all_packs(stack) -> None:
+    client_id = _register(stack.api)
+    _, challenge = _pkce()
+    page = stack.api.get("/oauth/authorize", params={
+        "response_type": "code", "client_id": client_id, "redirect_uri": REDIRECT, "code_challenge": challenge,
+        "code_challenge_method": "S256", "state": "s", "scope": "aliases:read packs:*"})
+    assert page.status_code == 200
+    assert "checked" not in page.text
+    assert "asks for every pack" in page.text
+    request_id = re.search(r"name='request_id' value='([^']+)'", page.text).group(1)
+    # Allow with nothing ticked re-asks instead of granting or redirecting.
+    again = stack.api.post("/oauth/authorize", data={"request_id": request_id, "decision": "allow"},
+                           follow_redirects=False)
+    assert again.status_code == 200 and "Tick at least one pack" in again.text
+    assert "asks for every pack" in again.text
+    rid2 = re.search(r"name='request_id' value='([^']+)'", again.text).group(1)
+    assert rid2 != request_id
+    done = stack.api.post("/oauth/authorize", data={"request_id": rid2, "decision": "allow", "pack": "work"},
+                          follow_redirects=False)
+    assert done.status_code == 303 and "code=" in done.headers["location"]
+
+
+def test_lockout_ignores_untrusted_ip_headers(stack, hosted, monkeypatch) -> None:
+    monkeypatch.delenv("MASKBOX_TRUSTED_IP_HEADER", raising=False)
+    for i in range(10):
+        r = hosted.post("/owner/login", data={"password": "nope nope nope"}, follow_redirects=False,
+                        headers={"Fly-Client-IP": f"10.0.0.{i}", "X-Forwarded-For": f"10.1.0.{i}"})
+        assert r.status_code == 401
+    r = hosted.post("/owner/login", data={"password": "correct horse battery"}, follow_redirects=False,
+                    headers={"Fly-Client-IP": "10.9.9.9", "X-Forwarded-For": "10.9.9.9"})
+    assert r.status_code == 429
+
+
+def test_lockout_uses_only_the_configured_header(stack, hosted, monkeypatch) -> None:
+    monkeypatch.setenv("MASKBOX_TRUSTED_IP_HEADER", "X-Forwarded-For")
+    for _ in range(10):
+        hosted.post("/owner/login", data={"password": "nope nope nope"}, headers={"X-Forwarded-For": "1.1.1.1"})
+    blocked = hosted.post("/owner/login", data={"password": "correct horse battery"},
+                          headers={"X-Forwarded-For": "1.1.1.1", "Fly-Client-IP": "2.2.2.2"}, follow_redirects=False)
+    assert blocked.status_code == 429
+    other = hosted.post("/owner/login", data={"password": "correct horse battery"},
+                        headers={"X-Forwarded-For": "3.3.3.3"}, follow_redirects=False)
+    assert other.status_code == 303
+    # Forged leading entries do not change the key: the proxy's (last) entry counts.
+    forged = hosted.post("/owner/login", data={"password": "correct horse battery"},
+                         headers={"X-Forwarded-For": "9.9.9.9, 1.1.1.1"}, follow_redirects=False)
+    assert forged.status_code == 429
+
+
+def test_global_login_limit_and_bounded_store(stack, hosted, monkeypatch) -> None:
+    monkeypatch.setenv("MASKBOX_TRUSTED_IP_HEADER", "X-Forwarded-For")
+    monkeypatch.setattr(stack.oauth, "LOGIN_FAILS_GLOBAL", 12)
+    monkeypatch.setattr(stack.oauth, "LOGIN_FAILS_MAX_KEYS", 5)
+    for i in range(12):
+        r = hosted.post("/owner/login", data={"password": "nope nope nope"}, headers={"X-Forwarded-For": f"5.5.5.{i}"})
+        assert r.status_code == 401
+    assert len(stack.oauth._LOGIN_FAILS) <= 6  # 5 clients + the global counter
+    fresh = hosted.post("/owner/login", data={"password": "correct horse battery"},
+                        headers={"X-Forwarded-For": "6.6.6.6"}, follow_redirects=False)
+    assert fresh.status_code == 429
+
+
+def test_hosted_healthz_open_but_api_health_and_docs_closed(stack, hosted) -> None:
+    hz = hosted.get("/healthz")
+    assert hz.status_code == 200 and hz.json() == {"status": "ok"}
+    assert hosted.get("/api/health").status_code == 401
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert hosted.get(path).status_code == 401, path

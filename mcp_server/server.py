@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -80,30 +81,52 @@ def _proposals_path() -> Path:
     return AUDIT_LOG_PATH.parent / "mcp_proposals.jsonl"
 
 
-def _load_access_manifest() -> dict[str, Any] | None:
+# How long a parse failure may fall back to the last manifest that read cleanly.
+MANIFEST_GRACE_SECONDS = 3.0
+_LAST_GOOD: dict[str, Any] = {"path": None, "at": 0.0, "data": None}
+
+
+def _load_access_manifest() -> tuple[str, dict[str, Any] | None]:
+    """Return ("ok", data), ("missing", None) or ("unreadable", None).
+
+    A file that exists but cannot be read or parsed is never treated as missing:
+    it falls back to the last good copy for a few seconds, then denies.
+    """
     path = ACCESS_FILE_PATH
     if not path.exists():
-        return None
+        return "missing", None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    return data
+        if not isinstance(data, dict):
+            raise ValueError("access manifest is not an object")
+    except (OSError, ValueError):
+        last = _LAST_GOOD
+        if last["path"] == str(path) and time.monotonic() - last["at"] <= MANIFEST_GRACE_SECONDS:
+            return "ok", last["data"]
+        return "unreadable", None
+    _LAST_GOOD.update(path=str(path), at=time.monotonic(), data=data)
+    return "ok", data
 
 
 def _authorize() -> str | None:
     """Return an error string when this process must not read aliases.
 
-    No access file means local open mode (env pack filter only). Once tokens
-    exist, every call must present MASKBOX_MCP_TOKEN. Panic sets locked=true
-    and marks those hashes revoked; the file is re-read on every call.
+    Fails closed. The only open path is explicit local open mode: no access file
+    at all, not hosted, and no token configured or presented. An unreadable file
+    always denies. Once tokens exist, every call must present one. Panic sets
+    locked=true and marks those hashes revoked; the file is re-read on every call.
     """
     _TOKEN_PACKS.set(None)
-    manifest = _load_access_manifest()
-    if manifest is None:
-        return None
+    state, manifest = _load_access_manifest()
+    if state == "unreadable":
+        return "maskbox access list is unreadable right now; access denied. Try again."
+    if state == "missing":
+        if _local_open_mode():
+            return None
+        return (
+            "maskbox access list not found; access denied. Start the vault API "
+            "(it publishes the token list) or run in local open mode."
+        )
 
     locked = bool(manifest.get("locked"))
     tokens = manifest.get("tokens") if isinstance(manifest.get("tokens"), list) else []
@@ -149,6 +172,17 @@ def _auth_required() -> bool:
     return os.getenv("MASKBOX_HOSTED", "").strip().lower() in {"1", "true", "yes"}
 
 
+def _local_open_mode() -> bool:
+    """No access file may mean open only on a local box where nobody configured auth."""
+    configured = (
+        _auth_required()
+        or os.getenv("MASKBOX_MCP_TOKEN", "").strip()
+        or os.getenv("MASKBOX_PUBLIC_URL", "").strip()
+        or _REQUEST_TOKEN.get()
+    )
+    return not configured
+
+
 def _norm_url(url: str) -> str:
     parts = urlsplit(url.strip())
     return f"{parts.scheme.lower()}://{parts.netloc.lower()}{parts.path.rstrip('/')}"
@@ -163,7 +197,10 @@ def _resource_url() -> str:
     explicit = os.getenv("MASKBOX_MCP_RESOURCE", "").strip().rstrip("/")
     if explicit:
         return explicit
-    return f"{_public_url()}/mcp" if _public_url() else "http://localhost:8001/mcp"
+    if _public_url():
+        return f"{_public_url()}/mcp"
+    # Same fallback chain as vault_api's expected_resource().
+    return os.getenv("MASKBOX_MCP_PUBLIC_URL", "http://localhost:8001/mcp").strip().rstrip("/")
 
 
 def _auth_server_url() -> str:
