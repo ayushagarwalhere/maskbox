@@ -202,7 +202,7 @@
       c.appendChild(el("p", "sub", "Scrubbed copy"));
       c.appendChild(el("pre", "draft mono", pc.scrubbed_text));
     }
-    c.appendChild(why(pc.note));
+    c.appendChild(why("The chat has already seen this text. Use the scrubbed copy if you reuse or forward it, and scrub first next time."));
     var act = el("div", "actions");
     var b = el("button", findings.length ? "" : "secondary", "Open Paste & Scrub");
     b.type = "button";
