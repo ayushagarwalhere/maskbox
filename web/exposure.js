@@ -72,8 +72,11 @@ export function inspectAlias(alias, vault = []) {
 
   const hits = QUASI_RULES.filter((r) => r.regex.test(text));
   const notHealthPack = alias.pack !== "health";
+  const combined = hits.length >= 3;
   for (const r of hits) {
     if (r.id === "health" && !notHealthPack) continue;
+    // When several combine, one "fingerprint" finding says it better than a list of small ones
+    if (combined && r.id !== "health") continue;
     findings.push({
       severity: r.id === "address" || (r.id === "health" && notHealthPack) ? "medium" : "low",
       token: alias.token,
@@ -85,7 +88,7 @@ export function inspectAlias(alias, vault = []) {
       fix: "edit",
     });
   }
-  if (hits.length >= 3) {
+  if (combined) {
     findings.push({
       severity: "high",
       token: alias.token,

@@ -8,7 +8,7 @@ import {
 } from "/static/crypto.js";
 import { DEMO_ALIASES, DEMO_PASSPHRASE, SAMPLE_AI_DRAFT, SAMPLE_RAW_EMAIL } from "/static/demo.js";
 import { computeSafeRatio, lintSafeNote, scrubText, unmaskText } from "/static/privacy.js";
-import { assessExposure, findRealValuesInAudit, passphraseStrength, tokensInPayload } from "/static/exposure.js";
+import { assessExposure, findRealValuesInAudit, inspectAlias, passphraseStrength, tokensInPayload } from "/static/exposure.js";
 
 // The DEK and every decrypted value live only in this object, in memory.
 const state = {
@@ -664,19 +664,27 @@ function editorSecret() {
 
 function lintEditor() {
   const text = `${$("f-safe-note").value}\n${$("f-ratio").value}\n${$("f-tags").value}`;
-  const others = state.aliases.filter((a) => a.token !== state.editing);
-  const findings = lintSafeNote(text, others, editorSecret());
-  $("save-alias-btn").disabled = findings.some((f) => f.severity === "critical");
   const box = $("safe-note-lint");
+  // Same checks as the Privacy page, so the editor and the score never disagree
+  const draft = {
+    token: state.editing || "this alias",
+    pack: $("f-pack").value.trim().toLowerCase(),
+    safe_note: $("f-safe-note").value,
+    ratio_label: $("f-ratio").value,
+    tags: $("f-tags").value.split(","),
+    secret: editorSecret(),
+  };
+  const findings = inspectAlias(draft, state.aliases);
+  $("save-alias-btn").disabled = findings.some((f) => f.severity === "critical");
   if (!text.trim()) {
     box.innerHTML = "";
     return;
   }
   box.innerHTML = findings.length
     ? findings
-        .map((f) => `<li class="${f.severity === "critical" ? "bad" : "warn"}">${icon("alert")}<span>${esc(f.message)}${f.severity === "critical" ? "" : " Your AI will read this."}</span></li>`)
+        .map((f) => `<li class="${f.severity === "critical" ? "bad" : "warn"}">${icon("alert")}<span><strong>${esc(f.title)}.</strong> ${esc(f.detail)}</span></li>`)
         .join("")
-    : `<li class="ok">${icon("check")}<span>No real values, contact details, IDs or exact amounts found.</span></li>`;
+    : `<li class="ok">${icon("check")}<span>Nothing here points to a real person: no real values, contact details, IDs, exact amounts or identifying combinations.</span></li>`;
 }
 
 async function saveAlias(e) {
@@ -1306,7 +1314,7 @@ function bind() {
   });
 
   $("alias-form").addEventListener("submit", saveAlias);
-  ["f-safe-note", "f-ratio", "f-tags", "f-full", "f-first", "f-phone", "f-email"].forEach((id) => $(id).addEventListener("input", lintEditor));
+  ["f-safe-note", "f-ratio", "f-tags", "f-pack", "f-full", "f-first", "f-phone", "f-email"].forEach((id) => $(id).addEventListener("input", lintEditor));
 
   $("scrub-input").addEventListener("input", renderScrub);
   $("scrub-regex-toggle").addEventListener("change", renderScrub);
