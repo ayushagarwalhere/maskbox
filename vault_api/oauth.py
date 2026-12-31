@@ -35,6 +35,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .db import connect_aliases_db, connect_vault_db
@@ -410,35 +411,51 @@ def authorize(request: Request) -> Response:
         nxt = request.url.path + "?" + request.url.query
         return RedirectResponse("/owner/login?next=" + quote(nxt, safe=""), status_code=303)
 
-    requested = {s[6:] for s in q.get("scope", "").split() if s.startswith("packs:")}
-    packs = _packs_available()
-    _purge(_PENDING)
-    request_id = secrets.token_urlsafe(24)
-    _PENDING[request_id] = {
+    requested = sorted({s[6:] for s in q.get("scope", "").split() if s.startswith("packs:")})
+    return _consent_page(request, {
         "client_id": client["client_id"],
         "client_name": client["client_name"],
         "redirect_uri": redirect_uri,
         "challenge": challenge,
         "resource": resource,
         "state": state,
-        "expires": time.time() + CONSENT_TTL,
-    }
+        "requested": requested,
+    })
 
-    def box(value: str, label: str, checked: bool) -> str:
+
+def _consent_page(request: Request, pending: dict[str, Any], error: str = "") -> HTMLResponse:
+    """Nothing is pre-ticked: the owner picks packs explicitly every time."""
+    _purge(_PENDING)
+    request_id = secrets.token_urlsafe(24)
+    _PENDING[request_id] = {**pending, "expires": time.time() + CONSENT_TTL}
+    requested = pending.get("requested") or []
+    packs = _packs_available()
+
+    def box(value: str, label: str) -> str:
         return (
-            f"<label><input type='checkbox' name='pack' value='{html.escape(value)}'{' checked' if checked else ''}>"
+            f"<label><input type='checkbox' name='pack' value='{html.escape(value)}'>"
             f"<span>{label}</span></label>"
         )
 
-    boxes = "".join(box(p, html.escape(p), p in requested or "*" in requested) for p in packs)
-    boxes += box("*", "All packs, including ones you add later", "*" in requested and not packs)
-    target = urlsplit(redirect_uri)
+    boxes = "".join(box(p, html.escape(p)) for p in packs)
+    boxes += box("*", "All packs, including ones you add later")
+    notes = ""
+    if "*" in requested:
+        notes += (
+            "<p class='err' role='alert'><strong>This app asks for every pack.</strong> "
+            "Tick only the packs it really needs.</p>"
+        )
+    elif requested:
+        notes += f"<p class='fine'>The app asked for: <code>{html.escape(', '.join(requested))}</code></p>"
+    if error:
+        notes += f"<p class='err' role='alert'>{html.escape(error)}</p>"
+    target = urlsplit(pending["redirect_uri"])
     body = (
-        f"<h1>Connect {html.escape(client['client_name'])} to maskbox?</h1>"
-        f"<p>It will read alias tokens and safe notes from the packs you tick. Real values never leave your vault.</p>"
-        f"<p class='fine'>Sends you back to <code>{html.escape(target.netloc)}</code>. "
-        f"App ID <code>{html.escape(client['client_id'][:80])}</code></p>"
-        f"<form method='post' action='/oauth/authorize'>"
+        f"<h1>Connect {html.escape(pending['client_name'])} to maskbox?</h1>"
+        "<p>It will read alias tokens and safe notes from the packs you tick. Real values never leave your vault.</p>"
+        f"{notes}<p class='fine'>Sends you back to <code>{html.escape(target.netloc)}</code>. "
+        f"App ID <code>{html.escape(pending['client_id'][:80])}</code></p>"
+        "<form method='post' action='/oauth/authorize'>"
         f"<input type='hidden' name='request_id' value='{request_id}'>"
         f"<fieldset class='packs' style='border:0;padding:0'><legend class='fine'>Packs this app may read</legend>{boxes}</fieldset>"
         "<div class='row'><button class='btn' name='decision' value='deny'>Cancel</button>"
@@ -475,10 +492,8 @@ async def authorize_decision(request: Request) -> Response:
         )
     chosen = [p for p in form.get("pack", []) if p == "*" or PACK_RE.match(p)]
     if not chosen:
-        return _redirect_with(
-            pending["redirect_uri"],
-            {"error": "access_denied", "error_description": "No packs were selected.", "state": pending["state"], "iss": iss},
-        )
+        pending.pop("expires", None)
+        return _consent_page(request, pending, "Tick at least one pack, or press Cancel.")
     packs = "*" if "*" in chosen else ",".join(sorted(set(chosen)))
 
     _purge(_CODES)
@@ -712,10 +727,50 @@ def owner_logged_in(request: Request) -> bool:
     return bool(row) and row["cred_fp"] == _cred_fp() and not _expired(row["expires_at"])
 
 
+LOGIN_WINDOW = 900
+LOGIN_FAILS_PER_CLIENT = 10
+LOGIN_FAILS_GLOBAL = 100
+LOGIN_FAILS_MAX_KEYS = 10_000
+_GLOBAL_KEY = "*"
+
+
 def _client_key(request: Request) -> str:
-    # Behind Caddy or Fly's proxy; vault_api itself is not exposed in hosted mode.
-    fwd = request.headers.get("fly-client-ip") or request.headers.get("x-forwarded-for", "").split(",")[0]
-    return fwd.strip() or (request.client.host if request.client else "?")
+    """Peer address, unless exactly one proxy header is configured as trusted.
+
+    MASKBOX_TRUSTED_IP_HEADER names the single header the deployment's own proxy
+    overwrites (X-Forwarded-For behind Caddy, Fly-Client-IP on Fly). Any other
+    header is client-controlled and ignored.
+    """
+    name = os.getenv("MASKBOX_TRUSTED_IP_HEADER", "").strip()
+    if name:
+        # The proxy closest to us appends last; earlier entries can be forged.
+        value = request.headers.get(name, "").split(",")[-1].strip()
+        if value:
+            return value
+    return request.client.host if request.client else "?"
+
+
+def _recent_fails(key: str, now: float) -> list[float]:
+    window = [t for t in _LOGIN_FAILS.get(key, []) if t > now - LOGIN_WINDOW]
+    if window:
+        _LOGIN_FAILS[key] = window
+    else:
+        _LOGIN_FAILS.pop(key, None)
+    return window
+
+
+def _record_fail(key: str, now: float) -> None:
+    if key not in _LOGIN_FAILS and len(_LOGIN_FAILS) >= LOGIN_FAILS_MAX_KEYS:
+        for stale in [k for k, v in _LOGIN_FAILS.items() if not v or v[-1] <= now - LOGIN_WINDOW]:
+            _LOGIN_FAILS.pop(stale, None)
+        while len(_LOGIN_FAILS) >= LOGIN_FAILS_MAX_KEYS:
+            # Evict the client whose last failure is oldest (never the global counter).
+            oldest = min((k for k in _LOGIN_FAILS if k != _GLOBAL_KEY), key=lambda k: _LOGIN_FAILS[k][-1])
+            _LOGIN_FAILS.pop(oldest, None)
+    _LOGIN_FAILS.setdefault(key, []).append(now)
+    glob = _LOGIN_FAILS.setdefault(_GLOBAL_KEY, [])
+    glob.append(now)
+    del glob[: max(0, len(glob) - LOGIN_FAILS_GLOBAL)]
 
 
 def _login_page(next_path: str, error: str = "", status: int = 200) -> HTMLResponse:
@@ -749,12 +804,18 @@ async def owner_login(request: Request) -> Response:
     if not _same_origin(request):
         return _login_page(next_path, "Cross-site request blocked.", 403)
     key = _client_key(request)
-    window = [t for t in _LOGIN_FAILS.get(key, []) if t > time.time() - 900]
-    _LOGIN_FAILS[key] = window
-    if len(window) >= 10:
+    now = time.time()
+    # Per client, plus a global cap so rotating addresses cannot buy unlimited guesses.
+    if (
+        len(_recent_fails(key, now)) >= LOGIN_FAILS_PER_CLIENT
+        or len(_recent_fails(_GLOBAL_KEY, now)) >= LOGIN_FAILS_GLOBAL
+    ):
         return _login_page(next_path, "Too many attempts. Try again in 15 minutes.", 429)
-    if not verify_password(_first(form, "password"), os.getenv("MASKBOX_OWNER_PASSWORD_HASH", "").strip()):
-        window.append(time.time())
+    ok = await run_in_threadpool(
+        verify_password, _first(form, "password"), os.getenv("MASKBOX_OWNER_PASSWORD_HASH", "").strip()
+    )
+    if not ok:
+        _record_fail(key, time.time())
         return _login_page(next_path, "Wrong password.", 401)
     _LOGIN_FAILS.pop(key, None)
 
