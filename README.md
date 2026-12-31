@@ -69,7 +69,7 @@ flowchart LR
 
 ### Cryptography Spec (Hosted / E2EE Mode)
 
-- **Key Derivation:** Argon2id (via WASM, preferred) or PBKDF2-SHA256 (`>= 600,000` iterations) with a random 16-byte salt.
+- **Key Derivation:** Argon2id via WASM (vendored [hash-wasm](https://github.com/Daninet/hash-wasm) 4.13.0, MIT, in `web/vendor/`), `m = 64 MiB, t = 3, p = 1`, random 16-byte salt, for both the passphrase KEK and the recovery-key KEK. Each wrap stores its own KDF name and parameters. Vaults and backups from before Argon2id use PBKDF2-SHA256 (600,000 iterations); they still unlock, and the first successful unlock re-wraps the same DEK under Argon2id, so no alias is re-encrypted. The vault API refuses Argon2id below the OWASP floor (19 MiB, t = 2) and PBKDF2 below 100,000 iterations. If the WASM can't load, setup and Argon2id unlock stop with an error; there is no weaker fallback.
 - **Key Hierarchy:** Derive a **KEK** (Key Encryption Key) from the user's passphrase to wrap a random **DEK** (Data Encryption Key)—allows passphrase changes without re-encrypting every row.
 - **Cipher:** AES-256-GCM with a **fresh random 96-bit (12-byte) IV** per encryption.
 - **AAD Binding:** Pass `alias_token + ":" + field_name` as Additional Authenticated Data so a compromised server cannot swap ciphertexts between two aliases (e.g., making `[[BOSS]]` decrypt as `[[LANDLORD]]`).

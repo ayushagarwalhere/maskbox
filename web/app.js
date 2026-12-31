@@ -255,11 +255,13 @@ async function handleUnlock(e) {
   btn.disabled = true;
   btn.textContent = "Unlocking…";
   try {
-    state.dek = await unlockVaultWithPassphrase(state.meta, $("unlock-pass").value);
+    const { dek, upgrade } = await unlockVaultWithPassphrase(state.meta, $("unlock-pass").value);
+    state.dek = dek;
     $("unlock-pass").value = "";
     await enterApp();
-  } catch {
-    gateError("That passphrase didn't work. Try again or use your recovery key.");
+    if (await saveUpgrade("/api/vault/passphrase", upgrade)) toast("Upgraded this vault's key protection to Argon2id.");
+  } catch (err) {
+    gateError(err.kdfUnavailable ? err.message : "That passphrase didn't work. Try again or use your recovery key.");
   } finally {
     btn.disabled = false;
     btn.textContent = "Unlock";
@@ -269,12 +271,28 @@ async function handleUnlock(e) {
 async function handleRecoveryUnlock(e) {
   e.preventDefault();
   try {
-    state.dek = await unlockVaultWithRecovery(state.meta, $("recovery-input").value);
+    const { dek, upgrade } = await unlockVaultWithRecovery(state.meta, $("recovery-input").value);
+    state.dek = dek;
     $("recovery-input").value = "";
     await enterApp();
-    toast("Unlocked with recovery key. Consider setting a new passphrase in Security.");
+    const upgraded = await saveUpgrade("/api/vault/recovery", upgrade);
+    toast(`Unlocked with recovery key${upgraded ? " and upgraded it to Argon2id" : ""}. Consider setting a new passphrase in Security.`);
+  } catch (err) {
+    gateError(err.kdfUnavailable ? err.message : "That recovery key didn't work. Check for typos; dashes don't matter.");
+  }
+}
+
+// A legacy PBKDF2 wrap was re-wrapped under Argon2id during unlock; store it. Same DEK, so
+// no alias is re-encrypted. A failed save is harmless: the old wrap still works and the
+// upgrade is tried again next unlock.
+async function saveUpgrade(path, upgrade) {
+  if (!upgrade) return false;
+  try {
+    await api(path, { method: "PUT", body: JSON.stringify(upgrade) });
+    state.meta = await api("/api/vault/meta");
+    return true;
   } catch {
-    gateError("That recovery key didn't work. Check for typos; dashes don't matter.");
+    return false;
   }
 }
 
@@ -1174,14 +1192,14 @@ async function rotatePassphrase(e) {
   try {
     // The unlocked key is non-extractable, so re-open an exportable copy just for this re-wrap.
     // Either the current passphrase or the recovery key works.
-    exportable = await unlockVaultWithPassphrase(state.meta, current, true).catch(() => unlockVaultWithRecovery(state.meta, current, true));
+    ({ dek: exportable } = await unlockVaultWithPassphrase(state.meta, current, true).catch(() => unlockVaultWithRecovery(state.meta, current, true)));
   } catch {
     return toast("Current passphrase or recovery key is wrong.", true);
   }
   try {
     const updated = await rewrapDekWithPassphrase(exportable, pass);
     await api("/api/vault/passphrase", { method: "PUT", body: JSON.stringify(updated) });
-    state.meta = { ...state.meta, ...updated };
+    state.meta = await api("/api/vault/meta");
     $("cur-pass").value = $("new-pass").value = "";
     toast("Passphrase changed.");
   } catch (err) {

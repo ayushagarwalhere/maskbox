@@ -334,3 +334,57 @@ def test_same_origin_writes_and_reads_still_work(client) -> None:
             headers={"X-Maskbox": "1", "Origin": "http://testserver"},
         )
         assert ok.status_code == 201
+
+
+ARGON = {"kdf_algo": "argon2id", "kdf_iterations": 3, "kdf_memory_kib": 65536, "kdf_parallelism": 1}
+LEGACY_META = {
+    "kdf_algo": "PBKDF2-SHA256",
+    "kdf_iterations": 600_000,
+    "kdf_salt_b64": "c2FsdA==",
+    "wrapped_dek_b64": "d3JhcHBlZA==",
+    "wrapped_dek_iv_b64": "aXY=",
+    "recovery_salt_b64": "cnNhbHQ=",
+    "recovery_wrapped_dek_b64": "cndyYXA=",
+    "recovery_wrapped_dek_iv_b64": "cml2",
+}
+
+
+def test_kdf_params_stored_per_wrap_and_legacy_upgrade(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    c, vault_db, *_ = client
+    monkeypatch.delenv("MASKBOX_ALLOW_TEST_KDF", raising=False)
+
+    # An old backup (PBKDF2, no per-wrap fields) still restores.
+    bundle = {"format": "maskbox-e2ee-v1", "vault_meta": LEGACY_META, "aliases": []}
+    assert c.post("/api/backup/import", json=bundle).status_code == 200
+    meta = c.get("/api/vault/meta").json()
+    assert meta["kdf_algo"] == "PBKDF2-SHA256" and meta["recovery_kdf_algo"] is None
+
+    # Below the OWASP floor is refused, without the test flag.
+    weak = {**ARGON, "kdf_memory_kib": 1024, "kdf_salt_b64": "bg==", "wrapped_dek_b64": "bg==", "wrapped_dek_iv_b64": "bg=="}
+    assert c.put("/api/vault/passphrase", json=weak).status_code == 422
+    assert c.put("/api/vault/passphrase", json={**weak, "kdf_algo": "scrypt"}).status_code == 422
+
+    # Upgrading the passphrase wrap pins the old recovery KDF next to it.
+    up = {**ARGON, "kdf_salt_b64": "bmV3", "wrapped_dek_b64": "bmV3", "wrapped_dek_iv_b64": "bmV3"}
+    assert c.put("/api/vault/passphrase", json=up).status_code == 200
+    meta = c.get("/api/vault/meta").json()
+    assert meta["kdf_algo"] == "argon2id" and meta["kdf_memory_kib"] == 65536
+    assert meta["recovery_kdf_algo"] == "PBKDF2-SHA256" and meta["recovery_kdf_iterations"] == 600_000
+    assert meta["recovery_wrapped_dek_b64"] == "cndyYXA="
+
+    # Then the recovery wrap moves too.
+    rec = {f"recovery_{k}": v for k, v in ARGON.items()}
+    rec.update(recovery_salt_b64="cjI=", recovery_wrapped_dek_b64="cjI=", recovery_wrapped_dek_iv_b64="cjI=")
+    assert c.put("/api/vault/recovery", json=rec).status_code == 200
+    exported = c.get("/api/backup/export").json()["vault_meta"]
+    assert exported["recovery_kdf_algo"] == "argon2id" and exported["recovery_wrapped_dek_b64"] == "cjI="
+    assert exported["kdf_salt_b64"] == "bmV3"
+
+    # The new-format backup round-trips, and the tiny test params pass only with the flag.
+    c.post("/api/vault/reset")
+    assert c.post("/api/backup/import", json={**bundle, "vault_meta": {**exported}}).status_code == 200
+    tiny = {**LEGACY_META, "kdf_algo": "argon2id", "kdf_iterations": 1, "kdf_memory_kib": 8, "kdf_parallelism": 1}
+    c.post("/api/vault/reset")
+    assert c.post("/api/vault/setup", json=tiny).status_code == 422
+    monkeypatch.setenv("MASKBOX_ALLOW_TEST_KDF", "1")
+    assert c.post("/api/vault/setup", json=tiny).status_code == 201
