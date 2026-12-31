@@ -293,7 +293,7 @@ def query_search_context(
             "aliases": [],
             "error": f"Pack '{pack_norm}' is outside this MCP server's allowed scope.",
         }
-        _record_audit("search_context", {"query": query, "pack": pack}, result)
+        _record_audit("search_context", {"query_chars": len(query), "pack": pack}, result)
         return result
 
     with open_aliases_readonly(db_path) as conn:
@@ -321,7 +321,7 @@ def query_search_context(
         if not _is_expired(r["expires_at"]) and _pack_permitted(r["pack"], allowed)
     ]
     result = {"aliases": items}
-    _record_audit("search_context", {"query": query, "pack": pack}, result)
+    _record_audit("search_context", {"query_chars": len(query), "pack": pack}, result)
     return result
 
 
@@ -438,7 +438,7 @@ def query_alias_context(token: str, db_path: Path | None = None) -> dict[str, An
         bare = norm[2:-2]
         alias["usable_tokens"] = [norm] + [f"[[{bare}:{v}]]" for v in alias["variants"]]
         result = {"aliases": [alias], "guidance": DRAFT_GUIDANCE}
-    _record_audit("get_alias_context", {"token": token}, result)
+    _record_audit("get_alias_context", {"token": token} if "error" not in result else {"token_chars": len(token)}, {"error": "Alias not found, expired, or out of scope."} if "error" in result else result)
     return result
 
 
