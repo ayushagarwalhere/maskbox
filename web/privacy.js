@@ -6,73 +6,93 @@
  * 4. Numeric Abstraction / Ratio Mode helper
  */
 
-const PII_PATTERNS = [
+function digits(str) {
+  return (str.match(/\d/g) || []).join("");
+}
+
+function luhnOk(raw) {
+  const nums = digits(raw).split("").reverse().map(Number);
+  const total = nums.reduce((sum, n, i) => sum + (i % 2 === 0 ? n : n * 2 > 9 ? n * 2 - 9 : n * 2), 0);
+  return total % 10 === 0;
+}
+
+const ND = "(?<![\\w+])"; // not preceded by a word char or "+"
+const SALARY_WORDS = "(?:salary|ctc|pay|paid|package|offer|stipend|income|rent|base|bonus|earn(?:s|ing)?)";
+
+/**
+ * Ordered PII rules, shared in spirit with mcp_server's PII_RULES (same order and
+ * patterns for the overlapping kinds). Order matters: cards and Aadhaar run before
+ * phones so a phone rule never takes half a card number; dates and amounts run
+ * before the bare-number rules. classify(raw) may return null (keep scanning, leave
+ * the text alone) or an override {id,label,severity,tempPrefix}.
+ */
+export const PII_RULES = [
+  { id: "email", label: "Email address", severity: "high", tempPrefix: "TEMP_EMAIL", regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+  { id: "upi", label: "UPI handle", severity: "high", tempPrefix: "TEMP_UPI", regex: /\b[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}\b/g },
+  { id: "url", label: "URL / link", severity: "medium", tempPrefix: "TEMP_URL", regex: /\bhttps?:\/\/[^\s<>'"]+/gi },
   {
-    id: "email",
-    label: "Email address",
-    severity: "high",
-    regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
-    tempPrefix: "TEMP_EMAIL",
+    id: "card", label: "Payment card number", severity: "high", tempPrefix: "TEMP_CARD",
+    regex: new RegExp(ND + "\\d(?:[ -]?\\d){12,18}(?!\\w)", "g"),
+    classify: (raw) => (luhnOk(raw) ? undefined : { id: "account", label: "Account / ID number", severity: "high", tempPrefix: "TEMP_ACCOUNT" }),
   },
+  { id: "aadhaar", label: "Aadhaar-like ID", severity: "high", tempPrefix: "TEMP_ID", regex: new RegExp(ND + "[2-9]\\d{3}[ -]?\\d{4}[ -]?\\d{4}(?!\\w)", "g") },
+  { id: "ssn", label: "SSN-like ID", severity: "high", tempPrefix: "TEMP_ID", regex: /\b\d{3}-\d{2}-\d{4}\b/g },
+  { id: "gstin", label: "GSTIN tax number", severity: "high", tempPrefix: "TEMP_ID", regex: /\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/g },
+  { id: "pan", label: "PAN-like ID", severity: "high", tempPrefix: "TEMP_ID", regex: /\b[A-Z]{5}\d{4}[A-Z]\b/g },
+  { id: "ifsc", label: "IFSC bank code", severity: "medium", tempPrefix: "TEMP_BANK", regex: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g },
+  { id: "iban", label: "IBAN account", severity: "high", tempPrefix: "TEMP_ACCOUNT", regex: /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g },
+  { id: "passport", label: "Passport-like number", severity: "high", tempPrefix: "TEMP_ID", regex: /\b[A-Z][1-9]\d{6}\b/g },
   {
-    id: "phone",
-    label: "Phone number",
-    severity: "high",
-    regex: /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)\d{3,5}[\s.-]?\d{3,5}\b/g,
-    tempPrefix: "TEMP_PHONE",
-    minDigits: 9,
+    id: "date", label: "Exact date (e.g. date of birth)", severity: "medium", tempPrefix: "TEMP_DATE",
+    regex: /\b(?:(?:0?[1-9]|[12]\d|3[01])[/.-](?:0?[1-9]|1[0-2])[/.-](?:19|20)\d{2}|(?:19|20)\d{2}-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01]))\b/g,
   },
+  { id: "phone", label: "Phone number", severity: "high", tempPrefix: "TEMP_PHONE", regex: new RegExp(ND + "(?:\\+91[ .-]?|0)?[6-9]\\d{4}[ .-]?\\d{5}(?!\\w)", "g") },
   {
-    id: "url",
-    label: "URL / link",
-    severity: "medium",
-    regex: /\bhttps?:\/\/[^\s<>'"]+/gi,
-    tempPrefix: "TEMP_URL",
+    id: "phone", label: "Phone number", severity: "high", tempPrefix: "TEMP_PHONE",
+    regex: /(?<!\w)\+\d{1,3}(?:[ .-]?\(?\d{1,5}\)?){1,5}(?!\w)/g,
+    classify: (raw) => (digits(raw).length >= 8 && digits(raw).length <= 15 ? undefined : null),
   },
+  { id: "phone", label: "Phone number", severity: "high", tempPrefix: "TEMP_PHONE", regex: new RegExp(ND + "\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}(?!\\w)", "g") },
   {
-    id: "ssn",
-    label: "SSN-like ID",
-    severity: "high",
-    regex: /\b\d{3}-\d{2}-\d{4}\b/g,
-    tempPrefix: "TEMP_ID",
+    id: "currency", label: "Exact currency amount", severity: "medium", tempPrefix: "TEMP_AMOUNT",
+    regex: /(?:[$€£₹]|\b(?:USD|INR|EUR|GBP|Rs)\.?)\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?(?:k|K|L|Cr|lakhs?|crores?|m|M|LPA)\b)?/g,
   },
+  { id: "currency", label: "Exact pay figure", severity: "medium", tempPrefix: "TEMP_AMOUNT", regex: /\b\d+(?:\.\d+)?\s?(?:LPA|lpa|lakhs? per annum|lakhs?|crores?|Cr)\b/g },
+  { id: "currency", label: "Exact pay figure", severity: "medium", tempPrefix: "TEMP_AMOUNT", regex: /\b\d{2,3}(?:\.\d)?[kK]\b/g },
   {
-    id: "pan",
-    label: "PAN-like ID",
-    severity: "high",
-    regex: /\b[A-Z]{5}\d{4}[A-Z]\b/g,
-    tempPrefix: "TEMP_ID",
+    // A bare number right after a pay word: "salary 120000", "CTC of 18,00,000"
+    id: "currency", label: "Exact pay figure", severity: "medium", tempPrefix: "TEMP_AMOUNT",
+    regex: new RegExp(`(?<=\\b${SALARY_WORDS}\\b[^\\d\\n]{0,20})\\d[\\d,]{3,}(?:\\.\\d+)?`, "gi"),
   },
-  {
-    id: "upi",
-    label: "UPI handle",
-    severity: "high",
-    regex: /\b[a-zA-Z0-9._-]{2,}@(?:upi|okaxis|okicici|oksbi|okhdfcbank|ybl|ibl|axl|paytm)\b/gi,
-    tempPrefix: "TEMP_UPI",
-  },
-  {
-    id: "iban",
-    label: "IBAN account",
-    severity: "high",
-    regex: /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g,
-    tempPrefix: "TEMP_ACCOUNT",
-  },
-  {
-    id: "currency",
-    label: "Exact currency amount",
-    severity: "medium",
-    regex: /(?:[$€£₹]|USD|INR|EUR|GBP)\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?(?:k|K|L|Cr|lakhs?|crores?|m|M))?\b/g,
-    tempPrefix: "TEMP_AMOUNT",
-  },
+  { id: "pin", label: "PIN / postal code", severity: "medium", tempPrefix: "TEMP_PIN", regex: /\b[1-9]\d{2}\s?\d{3}\b(?![\d,])/g },
+  { id: "account", label: "Account / ID number", severity: "high", tempPrefix: "TEMP_ACCOUNT", regex: new RegExp(ND + "\\d{9,18}(?!\\w)", "g") },
 ];
+
+/**
+ * Run every rule in order, masking each match so later rules can't re-match it.
+ * Returns the masked text (with \u0000 sentinels), the ordered matches and a resolver.
+ */
+export function detectPii(text) {
+  const matches = [];
+  let out = text || "";
+  for (const rule of PII_RULES) {
+    out = out.replace(rule.regex, (m) => {
+      if (m.includes("\u0000")) return m;
+      const over = rule.classify ? rule.classify(m) : undefined;
+      if (over === null) return m;
+      const kind = over || rule;
+      const idx = matches.length;
+      matches.push({ value: m, id: kind.id, label: kind.label, severity: kind.severity, tempPrefix: kind.tempPrefix });
+      return `\u0000PII${idx}\u0000`;
+    });
+  }
+  return { masked: out, matches };
+}
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function digitCount(str) {
-  return (str.match(/\d/g) || []).length;
-}
 
 /**
  * Check a safe_note (and ratio_label) for common PII patterns and any leaked
@@ -83,18 +103,14 @@ export function lintSafeNote(text, vaultEntries = [], currentSecret = null) {
   const source = text || "";
   if (!source.trim()) return findings;
 
-  // 1. Check common PII regexes
-  for (const rule of PII_PATTERNS) {
-    const matches = source.match(rule.regex) || [];
-    for (const m of matches) {
-      if (rule.minDigits && digitCount(m) < rule.minDigits) continue;
-      findings.push({
-        severity: rule.severity,
-        type: rule.label,
-        match: m,
-        message: `Possible ${rule.label.toLowerCase()} detected: "${m}"`,
-      });
-    }
+  // 1. Common PII patterns (same ordered rules the scrubber uses)
+  for (const m of detectPii(source).matches) {
+    findings.push({
+      severity: m.severity,
+      type: m.label,
+      match: m.value,
+      message: `Possible ${m.label.toLowerCase()} detected: "${m.value}"`,
+    });
   }
 
   // 2. Check against decrypted real values & variants across the whole vault
@@ -204,23 +220,22 @@ export function scrubText(rawText, vaultEntries = [], includeRegexPii = true) {
 
   if (includeRegexPii) {
     const valueToTempToken = new Map();
-    for (const rule of PII_PATTERNS) {
-      text = text.replace(rule.regex, (matched) => {
-        if (rule.minDigits && digitCount(matched) < rule.minDigits) return matched;
-        const norm = matched.trim();
-        let tok = valueToTempToken.get(norm);
-        if (!tok) {
-          tempCounters[rule.tempPrefix] = (tempCounters[rule.tempPrefix] || 0) + 1;
-          tok = `[[${rule.tempPrefix}_${tempCounters[rule.tempPrefix]}]]`;
-          valueToTempToken.set(norm, tok);
-          tempMap[tok] = norm;
-        }
-        const idx = sentinelValues.length;
-        sentinelValues.push(tok);
-        replacements.push({ original: norm, token: tok, source: rule.label });
-        return `\u0000MBX${idx}\u0000`;
-      });
-    }
+    const { masked, matches } = detectPii(text);
+    text = masked.replace(/\u0000PII(\d+)\u0000/g, (_m, i) => {
+      const hit = matches[Number(i)];
+      const norm = hit.value.trim();
+      let tok = valueToTempToken.get(norm);
+      if (!tok) {
+        tempCounters[hit.tempPrefix] = (tempCounters[hit.tempPrefix] || 0) + 1;
+        tok = `[[${hit.tempPrefix}_${tempCounters[hit.tempPrefix]}]]`;
+        valueToTempToken.set(norm, tok);
+        tempMap[tok] = norm;
+      }
+      const idx = sentinelValues.length;
+      sentinelValues.push(tok);
+      replacements.push({ original: norm, token: tok, source: hit.label });
+      return `\u0000MBX${idx}\u0000`;
+    });
   }
 
   text = text.replace(/\u0000MBX(\d+)\u0000/g, (_m, i) => sentinelValues[Number(i)]);

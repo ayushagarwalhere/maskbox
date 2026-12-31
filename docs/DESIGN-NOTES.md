@@ -32,8 +32,17 @@ The dashboard in `web/` follows the README's flow, architecture and feature list
 
 14. **The ChatGPT panel** shows the HTTP MCP endpoint from `GET /api/mcp/config` (`http_endpoint`). The default is `http://localhost:8001/mcp` and `MASKBOX_MCP_PUBLIC_URL` overrides it. The panel links `docs/CHATGPT-APP.md` through a new plain-text route, `/project-docs/<name>.md`. That route only serves `*.md` files from `docs/` and returns 404 until the ChatGPT app docs land.
 
+15. **The alias name is checked too.** Alias names reach the AI on every lookup, so `[[SUNITA_RAO]]` leaks as badly as a note saying "Sunita Rao". The editor compares the name with every real value, ignoring case and `_`, space and `-`. It blocks saving on a match with a full value, short form, email or phone. "Make alias" in Scrub suggests a neutral `PERSON_n`, never the detected name.
+
+16. **PII patterns match the MCP server's.** `web/privacy.js` runs the same ordered rules as `mcp_server`: Luhn-checked cards and Aadhaar before phones, and Indian phones with space, dot or hyphen. It adds GSTIN, passport, exact dates, PIN codes, any `name@bank` UPI handle, `Rs`/LPA/`85k` pay figures and bare numbers after pay words. Covered by `tests/privacy_patterns.mjs`.
+
+17. **The client rebuilds the AAD.** It decrypts with `[[TOKEN]]:secret`, not the `aad` string the server returns, so a tampered server can't swap ciphertexts. Every existing vault and backup already uses exactly this format.
+
+18. **The unlocked key can't be extracted.** Page script can use the key but can't read it out. Changing the passphrase therefore asks for the current passphrase or recovery key, which re-opens a short-lived exportable copy. Backups never needed the key: they contain the server's ciphertext.
+
+19. **CSRF guard.** Every write to `/api/*` needs an `X-Maskbox: 1` header, and a foreign or `null` Origin is refused. A drive-by cross-site POST can't wipe the vault or revoke tokens.
+
 ## Things noticed but not changed
 
-- `crypto.js` says the recovery key is "160-bit". It's 20 characters from a 32-letter alphabet, so about 100 bits. That's still strong, but the comment is wrong.
 - KDF is PBKDF2-SHA256 at 600k rounds. Argon2id via WASM, which the README prefers, isn't in yet.
 - `vault_api` has no authentication of its own. It's meant to run on localhost. Don't expose port 8000 to a network.

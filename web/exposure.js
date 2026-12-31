@@ -15,7 +15,8 @@ const QUASI_RULES = [
   {
     id: "address",
     label: "address or locality detail",
-    regex: /\b(street|st\.|road|rd\.|lane|avenue|ave\.|apt|apartment|flat\s*\d|floor|block|sector|nagar|colony|layout|pin\s*code|zip)\b|\b\d{6}\b|\b\d{5}(?:-\d{4})?\b/i,
+    // Words only: a bare 5- or 6-digit number is usually part of a phone. PINs are caught by the PII rules.
+    regex: /\b(street|st\.|road|rd\.|lane|avenue|ave\.|apt|apartment|flat\s*\d|floor|block|sector|nagar|colony|layout|pin\s*code|zip(?:\s*code)?)\b/i,
   },
   {
     id: "date",
@@ -45,8 +46,46 @@ const QUASI_RULES = [
   },
 ];
 
+// The alias name is AI-visible too, so it is checked like the note ("SUNITA_RAO" -> "sunita rao")
 function aliasText(a) {
-  return [a.safe_note || "", a.ratio_label || "", (a.tags || []).join(" ")].join("\n");
+  const name = String(a.token || "").replace(/^\[\[|\]\]$/g, "").replace(/[_-]+/g, " ");
+  return [name, a.safe_note || "", a.ratio_label || "", (a.tags || []).join(" ")].join("\n");
+}
+
+const norm = (v) => String(v || "").toLowerCase().replace(/[\s_.\-]+/g, " ").trim();
+
+/**
+ * Does the alias name itself spell out a real value? Compares with case and _ / space / -
+ * normalised. Full value, short form, email and phone are critical (save is blocked);
+ * a single word of a full name is high.
+ */
+export function tokenLeaks(token, aliases = [], ownSecret = null) {
+  const name = ` ${norm(String(token || "").replace(/^\[\[|\]\]$/g, ""))} `;
+  const nameDigits = name.replace(/\D/g, "");
+  const sources = aliases.filter((a) => a.secret).map((a) => ({ owner: a.token, secret: a.secret }));
+  if (ownSecret) sources.push({ owner: "this alias", secret: ownSecret });
+  const out = [];
+  const seen = new Set();
+  const add = (owner, field, value, severity) => {
+    const key = `${owner}|${field}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({ owner, field, value, severity });
+    }
+  };
+  for (const { owner, secret } of sources) {
+    for (const [field, raw] of [["full value", secret.full], ["short form", secret.first], ["email", secret.email]]) {
+      const v = norm(raw);
+      if (v.length >= 3 && name.includes(` ${v} `)) add(owner, field, raw, "critical");
+    }
+    const phone = String(secret.phone || "").replace(/\D/g, "");
+    if (phone.length >= 6 && nameDigits.includes(phone.slice(-6))) add(owner, "phone", secret.phone, "critical");
+    for (const word of norm(secret.full).split(" ")) {
+      if (word.length >= 3 && /[a-z]/.test(word) && name.includes(` ${word} `)) add(owner, "part of the full value", word, "high");
+    }
+  }
+  // A part-match is noise once the whole value already matched for the same owner
+  return out.filter((l) => l.severity === "critical" || !out.some((o) => o.owner === l.owner && o.severity === "critical"));
 }
 
 /**
@@ -57,7 +96,21 @@ export function inspectAlias(alias, vault = []) {
   const text = aliasText(alias);
   const others = vault.filter((v) => v.token !== alias.token);
 
+  const leaks = tokenLeaks(alias.token, others, alias.secret || null);
+  const nameNorm = norm(String(alias.token || "").replace(/^\[\[|\]\]$/g, ""));
+  for (const leak of leaks) {
+    findings.push({
+      severity: leak.severity,
+      token: alias.token,
+      title: "The alias name gives away a real value",
+      detail: `It contains the ${leak.field} of ${leak.owner}. The AI sees alias names on every lookup, so pick a neutral one like PERSON_1 or a role like LANDLORD.`,
+      fix: "edit",
+    });
+  }
+
   for (const f of lintSafeNote(text, others, alias.secret || null)) {
+    // Already reported above as an alias-name leak
+    if (f.severity === "critical" && leaks.length && nameNorm.includes(norm(f.match))) continue;
     findings.push({
       severity: f.severity === "critical" ? "critical" : f.severity === "high" ? "high" : "medium",
       token: alias.token,
@@ -172,7 +225,10 @@ export function assessExposure({ aliases = [], tokens = [], audit = [] } = {}) {
   }
 
   const score = Math.min(100, findings.reduce((s, f) => s + (WEIGHT[f.severity] || 0), 0));
-  const level = score === 0 ? "minimal" : score <= 15 ? "low" : score <= 40 ? "moderate" : "high";
+  let level = score === 0 ? "minimal" : score <= 15 ? "low" : score <= 40 ? "moderate" : "high";
+  // One identifying finding is enough to stop calling it "low"
+  if (level === "low" && findings.some((f) => f.severity === "high")) level = "moderate";
+  if (findings.some((f) => f.severity === "critical")) level = "high";
   const order = ["critical", "high", "medium", "low", "info"];
   findings.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
   return { score, level, findings };

@@ -39,7 +39,7 @@ export function randomBytes(length) {
 }
 
 export function generateRecoveryKey() {
-  // 160-bit recovery key grouped for printable offline backup
+  // 20 characters from a 32-letter alphabet = 100 bits, grouped for a printable offline backup
   const raw = randomBytes(20);
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let chars = "";
@@ -102,7 +102,7 @@ export async function wrapDek(dek, kek, aadText = "maskbox:dek") {
   };
 }
 
-export async function unwrapDek(wrappedB64, ivB64, kek, aadText = "maskbox:dek") {
+export async function unwrapDek(wrappedB64, ivB64, kek, aadText = "maskbox:dek", extractable = false) {
   const rawDek = await crypto.subtle.decrypt(
     {
       name: "AES-GCM",
@@ -116,7 +116,9 @@ export async function unwrapDek(wrappedB64, ivB64, kek, aadText = "maskbox:dek")
     "raw",
     rawDek,
     { name: "AES-GCM", length: 256 },
-    true,
+    // Non-extractable by default: script on the page can use the key but cannot read it out.
+    // Only a passphrase change asks for an extractable copy, briefly, to re-wrap it.
+    extractable,
     ["encrypt", "decrypt"]
   );
 }
@@ -136,9 +138,17 @@ export async function createVaultHeader(passphrase, isDemo = false) {
 
   const wrappedMain = await wrapDek(dek, kek, "maskbox:dek");
   const wrappedRec = await wrapDek(dek, recoveryKek, "maskbox:recovery");
+  // Hand back a non-extractable copy; the extractable one goes out of scope here.
+  const lockedDek = await crypto.subtle.importKey(
+    "raw",
+    await crypto.subtle.exportKey("raw", dek),
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
 
   return {
-    dek,
+    dek: lockedDek,
     recoveryKey,
     meta: {
       kdf_algo: KDF_ALGO,
@@ -154,13 +164,13 @@ export async function createVaultHeader(passphrase, isDemo = false) {
   };
 }
 
-export async function unlockVaultWithPassphrase(meta, passphrase) {
+export async function unlockVaultWithPassphrase(meta, passphrase, extractable = false) {
   const salt = b64ToBytes(meta.kdf_salt_b64);
   const kek = await deriveKek(passphrase, salt, meta.kdf_iterations);
-  return unwrapDek(meta.wrapped_dek_b64, meta.wrapped_dek_iv_b64, kek, "maskbox:dek");
+  return unwrapDek(meta.wrapped_dek_b64, meta.wrapped_dek_iv_b64, kek, "maskbox:dek", extractable);
 }
 
-export async function unlockVaultWithRecovery(meta, recoveryKey) {
+export async function unlockVaultWithRecovery(meta, recoveryKey, extractable = false) {
   if (!meta.recovery_salt_b64 || !meta.recovery_wrapped_dek_b64) {
     throw new Error("No recovery key configured for this vault.");
   }
@@ -174,7 +184,8 @@ export async function unlockVaultWithRecovery(meta, recoveryKey) {
     meta.recovery_wrapped_dek_b64,
     meta.recovery_wrapped_dek_iv_b64,
     kek,
-    "maskbox:recovery"
+    "maskbox:recovery",
+    extractable
   );
 }
 
