@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>maskbox privacy policy</title>
+<style>
+  body { max-width: 720px; margin: 40px auto; padding: 0 20px; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1a1a1a; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8e8; background: #1b1b1b; } a { color: #8ab4f8; } }
+  h1 { font-size: 28px; margin-bottom: 4px; }
+  h2 { font-size: 19px; margin-top: 28px; }
+  code { font-size: 14px; }
+  .muted { color: #6b6b6b; }
+</style>
+</head>
+<body>
+<h1>maskbox privacy policy</h1>
+<p class="muted">Last updated: 1 January 2027. Applies to the maskbox web dashboard, vault API and MCP server (including the ChatGPT app).</p>
+
+<h2>Summary</h2>
+<p>maskbox keeps your real names, numbers and other sensitive values in an encrypted vault that you run yourself. The AI assistant you connect (ChatGPT, Claude, Cursor or another MCP client) only ever receives alias tokens such as <code>[[LANDLORD]]</code> and the safe notes you chose to share. We do not sell data, show ads, or track you.</p>
+
+<h2>What maskbox stores, and where</h2>
+<ul>
+  <li><strong>Vault entries</strong> (the real values behind each alias): encrypted in your browser with AES-256-GCM before they are saved. The server stores ciphertext only and cannot decrypt it. Your passphrase never leaves your browser.</li>
+  <li><strong>Alias metadata</strong>: alias tokens, packs, safe notes, pronouns, style, ratio labels, variants, tags and expiry times. Stored in plain text in a separate database so the MCP server can read it.</li>
+  <li><strong>Access tokens</strong>: only a SHA-256 hash of each MCP token is stored, with the packs it may read.</li>
+  <li><strong>Audit log</strong> ("What the AI Saw"): for each MCP tool call, the time, tool name, the pack scope, the arguments, and the exact response returned. For the privacy check and draft tools only the text length is logged, not the text.</li>
+  <li><strong>Suggested notes</strong>: notes an assistant proposes are queued for your review and change nothing until you approve them.</li>
+</ul>
+<p>When you self-host, all of this lives on your own machine or server. Nothing is sent to the maskbox authors.</p>
+
+<h2>What the AI assistant receives</h2>
+<p>Through the MCP server, the assistant can read alias tokens and alias metadata for the packs your token allows. It never receives vault entries, and the MCP server has no access to the vault database or to any decryption code. Expired burner contexts are hidden from the assistant.</p>
+<p>Anything you type or paste directly into a chat is seen by that assistant and handled under its provider's privacy policy (for ChatGPT, OpenAI's policy). The privacy check tool runs on text you already shared in the chat; it returns the kinds of data it found and a scrubbed copy, never the matched values. For real protection, scrub text in the maskbox dashboard before you paste it into a chat.</p>
+
+<h2>Purposes</h2>
+<p>Data is used only to run maskbox for you: to show your aliases to the assistant you connected, to let you unmask drafts locally in your browser, and to show you the audit log. It is not used for analytics, profiling or advertising.</p>
+
+<h2>Who receives data</h2>
+<ul>
+  <li>The AI assistant you connect: alias tokens and safe metadata only, within your token's packs.</li>
+  <li>Your hosting or tunnel provider, if you expose the MCP server over the internet (for example ngrok or Cloudflare): they carry the same alias metadata in transit over HTTPS.</li>
+  <li>No one else.</li>
+</ul>
+
+<h2>Retention</h2>
+<ul>
+  <li>Vault entries and aliases: kept until you delete them. Burner contexts are hidden at expiry and purged by the next sweep.</li>
+  <li>Audit log: kept until you clear it in the dashboard (Audit tab, Clear).</li>
+  <li>Suggested notes: kept until you approve or reject them.</li>
+</ul>
+
+<h2>Your controls</h2>
+<ul>
+  <li>Edit or delete any alias, or reset the whole vault, from the dashboard.</li>
+  <li>Choose which packs each MCP token can read; revoke any token, or use Panic Revoke to cut off all assistant access at once.</li>
+  <li>Export an encrypted <code>.maskbox</code> backup at any time.</li>
+  <li>Disconnect the maskbox app in your assistant's settings.</li>
+</ul>
+
+<h2>Security</h2>
+<p>Encryption keys are derived from your passphrase in the browser. Lost passphrases cannot be reset; keep your recovery key safe. The MCP server opens the alias database read-only.</p>
+
+<h2>Children</h2>
+<p>maskbox is not directed at children under 13.</p>
+
+<h2>Changes and contact</h2>
+<p>We will update the date above when this policy changes. Questions or requests: open an issue on the maskbox repository, or use the support contact listed with the app.</p>
+</body>
+</html>
